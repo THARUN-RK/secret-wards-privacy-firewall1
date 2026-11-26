@@ -59,14 +59,49 @@ class TestPrivacy(unittest.TestCase):
         self.assertEqual(stay_length, 9)
 
     def test_age_banding(self):
-        # 5-year truthful bands
+        # 5-year truthful bands + 90+ topcode
+        self.assertEqual(generalize_age(0), "0-4")
         self.assertEqual(generalize_age(42), "40-44")
         self.assertEqual(generalize_age(20), "20-24")
         self.assertEqual(generalize_age(79), "75-79")
+        self.assertEqual(generalize_age(89), "85-89")
+        self.assertEqual(generalize_age(90), "90+")
+        self.assertEqual(generalize_age(93), "90+")
+        self.assertEqual(generalize_age(105), "90+")
 
     def test_pin_masking(self):
         self.assertEqual(mask_pin_code("226001"), "226XXX")
         self.assertEqual(mask_pin_code("241606"), "241XXX")
+        self.assertEqual(mask_pin_code("560001", prefix_len=2), "56XXXX")
+
+    def test_configurable_k_threshold_rare_suppression(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from backend.core.pipeline import RakshaPipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "inp"
+            out = Path(tmp) / "out"
+            inp.mkdir()
+            (inp / "cohort.csv").write_text(
+                "patient_name,age,district,diagnosis,drug,dosage\n"
+                "Aarav Kulkarni,93,Unnao,Parkinson's disease,Levodopa,100 mg\n"
+                "Priya Nair,42,Lucknow,Anaemia,Iron,50 mg\n"
+                "Sunita Devi,43,Lucknow,Anaemia,Iron,50 mg\n",
+                encoding="utf-8",
+            )
+            rep2 = RakshaPipeline(policy={"k_anonymity_threshold": 2}).run(inp, out)
+            self.assertEqual(rep2["counts"]["records_suppressed"], 1)
+            san_csv = (out / "sanitized" / "cohort.csv").read_text(encoding="utf-8")
+            self.assertIn("[SUPPRESSED]", san_csv)
+            self.assertIn("Parkinson's disease", san_csv)
+            self.assertIn("Levodopa", san_csv)
+            self.assertIn("100 mg", san_csv)
+
+            out3 = Path(tmp) / "out3"
+            rep3 = RakshaPipeline(policy={"k_anonymity_threshold": 3}).run(inp, out3)
+            self.assertEqual(rep3["counts"]["records_suppressed"], 3)
 
 
 if __name__ == "__main__":

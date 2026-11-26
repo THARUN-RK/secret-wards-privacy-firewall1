@@ -58,3 +58,60 @@ def test_stay_intervals_preserved_after_date_shift(monkeypatch):
     d_adm = shift_date_string("2026-05-10", "patient-key-99", max_days=180)
     d_dis = shift_date_string("2026-05-19", "patient-key-99", max_days=180)
     assert (dt.date.fromisoformat(d_dis) - dt.date.fromisoformat(d_adm)).days == 9
+
+
+def test_end_to_end_date_shift_intervals_age90_pin_and_vitals_untouched(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-clinical-interval-secret")
+    inp = tmp_path / "inp"
+    out = tmp_path / "out"
+    inp.mkdir()
+
+    (inp / "hosp_a.csv").write_text(
+        "patient_name,aadhaar,age,pin,district,village,admission_date,discharge_date,diagnosis\n"
+        "Meera Devi,397205839628,94,560001,Lucknow,Kallapura,2026-01-10,2026-01-19,Parkinson's disease\n",
+        encoding="utf-8",
+    )
+    (inp / "hosp_b.json").write_text(
+        json.dumps({
+            "patient": {"full_name": "Meera Devi", "identifiers": {"aadhaar": "397205839628"}, "age": 94},
+            "visit_date": "2026-01-19",
+            "follow_up_date": "2026-02-02",
+            "clinical": {
+                "medication": {"name": "Levodopa 100 mg", "dose": "1-0-1"},
+                "vitals": {"bp": "117/82 mmHg", "spo2": "98%"},
+                "lab": {"HbA1c": "7.8%"},
+            },
+        }),
+        encoding="utf-8",
+    )
+    (inp / "hosp_c.txt").write_text(
+        "Patient: Meera Devi\nAadhaar: 3972 0583 9628\nAge: 94 yrs\n"
+        "Admission Date: 2026-01-10\nDischarge Date: 2026-01-19\n"
+        "Complaint: 94-year-old with bradykinesia; Levodopa 100 mg BID.\n",
+        encoding="utf-8",
+    )
+
+    RakshaPipeline().run(inp, out)
+
+    csv_lines = (out / "sanitized" / "hosp_a.csv").read_text(encoding="utf-8").splitlines()
+    row = csv_lines[1].split(",")
+    assert row[2] == "90+"
+    assert row[3] == "560XXX"
+    assert row[4] == "Lucknow"
+    assert row[5] == "[VILLAGE]"
+    assert row[6] != "2026-01-10"
+    assert (dt.date.fromisoformat(row[7]) - dt.date.fromisoformat(row[6])).days == 9
+
+    j_out = json.loads((out / "sanitized" / "hosp_b.json").read_text(encoding="utf-8"))
+    assert j_out["patient"]["age"] == "90+"
+    assert j_out["visit_date"] == row[7]
+    assert (dt.date.fromisoformat(j_out["follow_up_date"]) - dt.date.fromisoformat(j_out["visit_date"])).days == 14
+    assert j_out["clinical"]["medication"]["name"] == "Levodopa 100 mg"
+    assert j_out["clinical"]["vitals"]["bp"] == "117/82 mmHg"
+    assert j_out["clinical"]["lab"]["HbA1c"] == "7.8%"
+
+    txt_out = (out / "sanitized" / "hosp_c.txt").read_text(encoding="utf-8")
+    assert "90+" in txt_out
+    assert f"Admission Date: {row[6]}" in txt_out
+    assert f"Discharge Date: {row[7]}" in txt_out
+    assert "Levodopa 100 mg BID" in txt_out

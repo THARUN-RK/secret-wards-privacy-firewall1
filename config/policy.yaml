@@ -14,6 +14,9 @@ privacy:
   # PIN code generalization: keep first N digits and mask remainder
   pin_prefix_digits: 3
   
+  # Minimum k-anonymity group size for rare quasi-identifier suppression
+  k_anonymity_threshold: 2
+  
   # Direct identifier handling: pseudonymize, redact, or suppress
   direct_identifiers: "redact"
   

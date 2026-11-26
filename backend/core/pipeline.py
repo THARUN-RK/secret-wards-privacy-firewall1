@@ -31,7 +31,11 @@ from backend.detection.multilingual import (
 from backend.ingestion.encoding import decode_bytes
 from backend.linkage.resolver import IdentityResolver
 from backend.privacy.dateshift import shift_date_by_days, shift_date_string
-from backend.privacy.generalization import generalize_age, mask_pin_code
+from backend.privacy.generalization import (
+    generalize_age,
+    mask_pin_code,
+    suppress_rare_quasi_identifiers,
+)
 from backend.privacy.pseudonyms import get_patient_pseudonym
 from backend.security.crypto import derive_date_shift_days, sha256_bytes
 
@@ -336,6 +340,7 @@ class RakshaPipeline:
                     writer.writerow(clean_header)
 
                     max_shift = int(self.policy.get("date_shift_max_days", 180))
+                    cleaned_rows: list[list[Any]] = []
                     for i, row in enumerate(rows):
                         rec_id = f"{rel}#row:{i}"
                         canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
@@ -350,7 +355,15 @@ class RakshaPipeline:
                             if (
                                 shift_days
                                 and cat == "PRESERVED"
-                                and any(d in h_low for d in ("admission_date", "discharge_date", "visit_date"))
+                                and any(
+                                    d in h_low
+                                    for d in (
+                                        "admission_date", "discharge_date", "visit_date",
+                                        "follow_up_date", "followup_date", "lab_date",
+                                        "test_date", "sample_date", "collection_date",
+                                        "registration_date",
+                                    )
+                                )
                             ):
                                 cleaned_val = shift_date_by_days(str(val), shift_days)
                             else:
@@ -362,7 +375,7 @@ class RakshaPipeline:
                         if any(c in ("AGE", "PIN") for c in col_cats):
                             self.stats.records_generalized += 1
 
-                        writer.writerow(cleaned_row)
+                        cleaned_rows.append(cleaned_row)
 
                         exported_records.append({
                             "file": f"sanitized/{safe_rel}",
@@ -372,6 +385,37 @@ class RakshaPipeline:
                         self.stats.records_processed += 1
                         if pid and not is_clean_folder:
                             self.stats.records_linked += 1
+
+                    # Stage 6: Configurable k-threshold rare quasi-identifier suppression
+                    min_k = int(self.policy.get("k_anonymity_threshold", 2))
+                    explicit_k = "k_anonymity_threshold" in self.policy
+                    if min_k > 1 and cleaned_rows:
+                        age_idx = next((idx for idx, c in enumerate(col_cats) if c == "AGE"), None)
+                        dist_idx = next(
+                            (idx for idx, h in enumerate(header) if h.strip().lower() in ("district", "jila", "जिला")),
+                            None,
+                        )
+                        if age_idx is not None and dist_idx is not None and (explicit_k or len(cleaned_rows) >= min_k + 1):
+                            qi_recs = [
+                                {
+                                    "age_band": str(r[age_idx]) if age_idx < len(r) else "",
+                                    "district": str(r[dist_idx]) if dist_idx < len(r) else "",
+                                }
+                                for r in cleaned_rows
+                            ]
+                            upd_recs, sup_cnt = suppress_rare_quasi_identifiers(
+                                qi_recs, quasi_keys=("age_band", "district"), min_k=min_k
+                            )
+                            if sup_cnt:
+                                self.stats.records_suppressed += sup_cnt
+                                for row_idx, upd in enumerate(upd_recs):
+                                    if upd.get("age_band") == "[SUPPRESSED]" and age_idx < len(cleaned_rows[row_idx]):
+                                        cleaned_rows[row_idx][age_idx] = "[SUPPRESSED]"
+                                    if upd.get("district") == "[SUPPRESSED]" and dist_idx < len(cleaned_rows[row_idx]):
+                                        cleaned_rows[row_idx][dist_idx] = "[SUPPRESSED]"
+
+                    for cleaned_row in cleaned_rows:
+                        writer.writerow(cleaned_row)
 
                     out_dest.write_text(buf.getvalue(), encoding="utf-8", newline="")
 

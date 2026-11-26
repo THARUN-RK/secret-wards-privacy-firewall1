@@ -101,15 +101,18 @@ COLUMN_CATEGORIES = {
         "pin", "pincode", "postal_code", "zip", "पिन कोड", "पिन", "pin code"
     },
     "AGE": {
-        "age", "umar", "उम्र", "आयु"
+        "age", "age_sex", "age/sex", "age_yrs", "age_years", "age_in_years",
+        "umar", "उम्र", "आयु"
     },
     "DOB": {
         "dob", "date_of_birth", "birth_date", "janm tithi", "जन्म तिथि",
         "dob (mm/dd/yyyy)", "birthdate"
     },
     "CLINICAL_DATE": {
-        "registered (mm/dd/yyyy)", "reg date", "registration date", "registered_on",
-        "admission_date", "discharge_date", "visit_date"
+        "registered (mm/dd/yyyy)", "reg date", "registration date", "registration_date",
+        "registered_on", "admission_date", "discharge_date", "visit_date",
+        "follow_up_date", "followup_date", "lab_date", "test_date",
+        "sample_date", "collection_date"
     },
     "PRESERVED": {
         "diagnosis", "clinical_impression", "prescriptions", "chief_complaint", "symptoms",
@@ -577,10 +580,11 @@ class DetectionEngine:
 
         text = HOUSE_PREFIX_PATTERN.sub(replace_house_prefix, text)
 
+        pin_prefix = int(self.policy.get("pin_prefix_digits", 3))
         def replace_pin(m: re.Match) -> str:
             val = m.group(0)
             self._record_detection("PIN", 1)
-            return f"{val[:3]}XXX"
+            return mask_pin_code(val, prefix_len=pin_prefix)
 
         text = PIN_PATTERN.sub(replace_pin, text)
 
@@ -607,14 +611,14 @@ class DetectionEngine:
         # Shift clinical dates deterministically if date_shift_days is set
         if date_shift_days:
             clinical_date_re = re.compile(
-                r"(?i)((?:Date\s+of\s+(?:Admission|Discharge|Visit)|(?:Admission|Discharge|Visit)\s+Date|Date|भर्ती\s+की\s+तारीख|छुट्टी\s+की\s+तारीख)\s*[:=\-]\s*)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
+                r"(?i)((?:Date\s+of\s+(?:Admission|Discharge|Visit|Follow[\-\s]*up)|(?:Admission|Discharge|Visit|Follow[\-\s]*up|Lab|Sample|Test)\s+Date|Admitted\s+on|Discharged\s+on|Visited\s+on|Date|भर्ती\s+की\s+तारीख|छुट्टी\s+की\s+तारीख)\s*[:=\-]\s*)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
             )
             text = clinical_date_re.sub(
                 lambda m: f"{m.group(1)}{shift_date_by_days(m.group(2), date_shift_days)}",
                 text,
             )
 
-        # Generalize explicit age values in clinical headers (e.g. "Age: 48/F", "Age/Sex: 49 Yrs/M", "आयु: 65 वर्ष")
+        # Generalize explicit age values in clinical headers and narrative phrasing (90+ topcode)
         band_w = int(self.policy.get("age_band_years", 5))
         age_header_re = re.compile(
             r"(?i)((?:Age(?:/Sex)?|आयु|उम्र)\s*[:=\-]\s*)(\d{1,3})(\s*(?:Yrs|yrs|Years|years|वर्ष)?(?:\s*/\s*[MFmf]| पुरुष| महिला)?)"
@@ -624,6 +628,26 @@ class DetectionEngine:
             self._record_detection("AGE", 1)
             return f"{m.group(1)}{generalize_age(age_n, band_w)}{m.group(3)}"
         text = age_header_re.sub(repl_age_header, text)
+
+        age_phrase_re = re.compile(
+            r"(?i)\b(\d{1,3})([ \t]*[-\s]?(?:year|yr)s?[ \t]*[-\s]?old)\b"
+        )
+        def repl_age_phrase(m: re.Match) -> str:
+            age_n = int(m.group(1))
+            if age_n > 125:
+                return m.group(0)
+            self._record_detection("AGE", 1)
+            return f"{generalize_age(age_n, band_w)}{m.group(2)}"
+        text = age_phrase_re.sub(repl_age_phrase, text)
+
+        aged_re = re.compile(r"(?i)\b(aged[ \t]+)(\d{1,3})\b")
+        def repl_aged(m: re.Match) -> str:
+            age_n = int(m.group(2))
+            if age_n > 125:
+                return m.group(0)
+            self._record_detection("AGE", 1)
+            return f"{m.group(1)}{generalize_age(age_n, band_w)}"
+        text = aged_re.sub(repl_aged, text)
 
         return text
 
@@ -805,7 +829,8 @@ class DetectionEngine:
                                     addr["city"] = "[VILLAGE]"
                             if "postalCode" in addr and isinstance(addr["postalCode"], str):
                                 self._record_detection("PIN", 1)
-                                addr["postalCode"] = mask_pin_code(addr["postalCode"])
+                                pin_prefix = int(self.policy.get("pin_prefix_digits", 3))
+                                addr["postalCode"] = mask_pin_code(addr["postalCode"], prefix_len=pin_prefix)
                 if "telecom" in res and isinstance(res["telecom"], list):
                     for tel in res["telecom"]:
                         if isinstance(tel, dict) and "value" in tel:
@@ -923,9 +948,15 @@ class DetectionEngine:
                 if (
                     date_shift_days
                     and isinstance(v, str)
-                    and low_k in (
-                        "admission_date", "discharge_date", "visit_date",
-                        "timestamp", "date", "start", "end", "effectivedatetime"
+                    and (
+                        sub_cat == "CLINICAL_DATE"
+                        or low_k in (
+                            "admission_date", "discharge_date", "visit_date",
+                            "registration_date", "follow_up_date", "followup_date",
+                            "lab_date", "test_date", "sample_date", "collection_date",
+                            "timestamp", "date", "start", "end", "effectivedatetime",
+                            "performeddatetime", "recordeddate", "issued",
+                        )
                     )
                 ):
                     cleaned_dict[clean_k] = (
@@ -1001,16 +1032,17 @@ class DetectionEngine:
 
         if column_category == "PIN":
             self._record_detection("PIN", 1)
-            return mask_pin_code(str_val)
+            pin_prefix = int(self.policy.get("pin_prefix_digits", 3))
+            return mask_pin_code(str_val, prefix_len=pin_prefix)
 
         if column_category == "AGE":
-            try:
-                age_val = int(re.sub(r"\D", "", str_val))
+            m_age = re.match(r"^(\s*)(\d{1,3})(.*)$", str_val)
+            if m_age:
+                age_val = int(m_age.group(2))
                 band_w = int(self.policy.get("age_band_years", 5))
                 self._record_detection("AGE", 1)
-                return generalize_age(age_val, band_w)
-            except Exception:
-                return str_val
+                return f"{m_age.group(1)}{generalize_age(age_val, band_w)}{m_age.group(3)}"
+            return str_val
 
         if column_category == "DOB":
             self._record_detection("DOB", 1)

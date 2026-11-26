@@ -12,6 +12,7 @@ def generalize_age(age: int, band_width: int = 5) -> str:
     """
     if age < 0:
         return "0-4"
+    band_width = max(1, int(band_width))
     if age >= 90:
         return "90+"
     lo = (age // band_width) * band_width
@@ -26,7 +27,8 @@ def mask_pin_code(pin_str: str, prefix_len: int = 3) -> str:
     """
     clean = "".join(filter(str.isdigit, pin_str))
     if len(clean) == 6:
-        return f"{clean[:prefix_len]}XXX"
+        plen = max(0, min(6, int(prefix_len)))
+        return f"{clean[:plen]}{'X' * (6 - plen)}"
     return "[PIN]"
 
 
