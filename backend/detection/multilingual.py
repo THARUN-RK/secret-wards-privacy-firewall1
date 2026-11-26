@@ -191,19 +191,34 @@ def is_safe_structured_key(key: str) -> bool:
     s = key.strip()
     if not s:
         return True
-    if classify_column(s) is not None or s in FHIR_RESOURCE_TYPES:
-        return True
-    low = s.lower()
-    if low in PRESERVED_NAME_PARENTS or low in METADATA_PERSON_KEYS or low in METADATA_FILENAME_KEYS:
-        return True
-    # Reject explicit PII patterns inside keys even if lowercase
+    # Reject explicit PII patterns or free-text key-value delimiters inside keys FIRST
     if (
         MRN_PATTERN.search(s)
         or PHONE_PATTERN.search(s)
         or ABHA_NUMBER_PATTERN.search(s)
         or PAN_PATTERN.search(s)
+        or INSURANCE_ID_PATTERN.search(s)
+        or EMAIL_PATTERN.search(s)
     ):
         return False
+    if any(ch in s for ch in (":", "=", "|", "\n")):
+        return False
+    low = s.lower()
+    if (
+        s in FHIR_RESOURCE_TYPES
+        or low in PRESERVED_NAME_PARENTS
+        or low in METADATA_PERSON_KEYS
+        or low in METADATA_FILENAME_KEYS
+    ):
+        return True
+    # Exact schema header match only (never free-text phrases matching 'patient'/'mrn' substring)
+    clean_h = re.sub(r"[_\s\-]+", "_", low)
+    for terms in COLUMN_CATEGORIES.values():
+        if low in terms or clean_h in terms:
+            return True
+        for t in terms:
+            if re.sub(r"[_\s\-]+", "_", t) == clean_h:
+                return True
     if re.fullmatch(r"[a-z_][a-z0-9_]*", s) or re.fullmatch(r"[a-z]+[A-Z][A-Za-z0-9]*", s):
         return True
     tokens = [tok.lower() for tok in re.split(r"[\s_\-]+", s) if tok]
@@ -898,6 +913,8 @@ class DetectionEngine:
 
                 if is_safe_structured_key(str_k):
                     clean_k = str_k
+                elif any(ch in str_k for ch in (":", "=", "|")):
+                    clean_k = self.clean_text_content(str_k, patient_pseudonym, _b64_depth=_depth)
                 elif MRN_PATTERN.search(str_k):
                     self._record_detection("MRN", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[MRN]"

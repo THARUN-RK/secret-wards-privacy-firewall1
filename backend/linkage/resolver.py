@@ -21,6 +21,7 @@ from backend.detection.patterns import (
     PAN_PATTERN,
     PHONE_PATTERN,
     PIN_PATTERN,
+    is_valid_verhoeff,
 )
 from backend.utils.text import decode_base64_safely, normalize_text, phonetic_fold_name
 
@@ -458,8 +459,11 @@ class IdentityResolver:
                     evidence["strong_ids"].add(f"phone:{p_digits[-10:]}")
 
             for m in AADHAAR_PATTERN.finditer(combined_text):
-                a_digits = re.sub(r"\D", "", m.group(0))
-                if len(a_digits) == 12:
+                raw_tok = m.group(0)
+                a_digits = re.sub(r"\D", "", raw_tok)
+                pre = combined_text[max(0, m.start() - 25):m.start()].lower()
+                has_ctx = any(k in pre for k in ("aadhaar", "aadhar", "uid", "आधार"))
+                if len(a_digits) == 12 and (is_valid_verhoeff(a_digits) or len(raw_tok) > 12 or has_ctx):
                     tok = f"aadhaar:{a_digits}"
                     evidence["strong_ids"].add(tok)
                     evidence["unique_ids"].add(tok)
@@ -814,7 +818,28 @@ class IdentityResolver:
             all_strong.update(self.record_evidence[r_id]["strong_ids"])
 
         if all_strong:
-            return sorted(all_strong)[0]
+            # Prefer a strong ID unique to this cluster; if shared across distinct clusters (e.g. household phone), disambiguate
+            for sid in sorted(all_strong):
+                distinct_roots = {
+                    self.ds.find(r)
+                    for r in self.strong_index.get(sid, set())
+                    if r not in self.ambiguous_records
+                }
+                if len(distinct_roots) <= 1:
+                    return sid
+            best_strong = sorted(all_strong)[0]
+            names = sorted({
+                phonetic_fold_name(self.record_evidence[r]["name"] or "")
+                for r in cluster_records
+                if self.record_evidence[r].get("name")
+            })
+            dobs = sorted({
+                self.record_evidence[r]["dob"]
+                for r in cluster_records
+                if self.record_evidence[r].get("dob")
+            })
+            disc = "|".join(names[:1] + dobs[:1]) or root
+            return f"{best_strong}|person:{disc}"
 
         if len(cluster_records) > 1:
             names = sorted({phonetic_fold_name(self.record_evidence[r]["name"] or "") for r in cluster_records if self.record_evidence[r]["name"]})
