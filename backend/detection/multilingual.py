@@ -6,7 +6,11 @@ Hindi (Devanagari), and Hinglish across structured and unstructured contexts.
 from __future__ import annotations
 
 import base64
+import binascii
+import copy
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 from backend.detection.gazetteer import (
@@ -34,7 +38,13 @@ from backend.detection.patterns import (
 )
 from backend.privacy.dateshift import shift_date_by_days, shift_iso_timestamp
 from backend.privacy.generalization import generalize_age, mask_pin_code
-from backend.utils.text import process_base64_chunks
+from backend.security.crypto import sha256_bytes
+from backend.utils.text import (
+    MAX_BASE64_DECODED_BYTES,
+    MAX_BASE64_DEPTH,
+    Base64BombError,
+    process_base64_chunks,
+)
 
 # Devanagari digit translation table
 DEVA_DIGIT_MAP = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -42,9 +52,10 @@ DEVA_DIGIT_MAP = str.maketrans("०१२३४५६७८९", "0123456789")
 # Column classifications for CSV/TSV and structured JSON objects
 COLUMN_CATEGORIES = {
     "PATIENT_NAME": {
-        "patient_name", "patient", "pt_name", "name", "first_name", "last_name",
-        "firstname", "lastname", "first", "last", "local", "naam", "नाम",
-        "मरीज का नाम", "मरीज", "रोगी का नाम", "रोगी", "nam", "patientname"
+        "patient_name", "patient", "pt_name", "name", "full_name", "patient_full_name",
+        "first_name", "last_name", "firstname", "lastname", "first", "last",
+        "local", "naam", "नाम", "मरीज का नाम", "मरीज", "रोगी का नाम", "रोगी",
+        "nam", "patientname"
     },
     "RELATIVE_NAME": {
         "relative_name", "father_name", "husband_name", "guardian", "care_of",
@@ -133,6 +144,69 @@ def classify_column(header: str) -> str | None:
                 # Require whole underscore segment match for Devanagari (prevents 'पता' in 'अस्पताल')
                 return category
     return None
+
+
+PRESERVED_NAME_PARENTS = {
+    "medication", "medications", "drug", "drugs", "medicine", "medicines",
+    "prescription", "prescriptions", "hospital", "clinic", "facility",
+    "organization", "practitioner", "doctor", "physician", "treating_doctor",
+    "lab", "labs", "test", "tests", "lab_test", "diagnosis", "diagnoses",
+    "condition", "conditions", "procedure", "procedures", "department", "ward",
+    "clinical", "allergy", "allergies", "vaccine", "vaccination",
+}
+METADATA_PERSON_KEYS = {
+    "uploaded_by", "created_by", "modified_by", "updated_by", "exported_by",
+    "entered_by", "approved_by", "reviewed_by", "collected_by", "operator",
+    "clerk", "uploader", "recorder", "prepared_by", "signed_by",
+}
+METADATA_FILENAME_KEYS = {
+    "source_file", "source_path", "filename", "file_name", "original_filename",
+    "original_path", "export_file", "attachment_name", "document_name",
+}
+FHIR_RESOURCE_TYPES = {
+    "Patient", "Composition", "Encounter", "Condition", "Procedure",
+    "Observation", "Bundle", "DocumentReference", "DiagnosticReport",
+    "Organization", "Practitioner", "Medication", "MedicationRequest",
+    "AllergyIntolerance", "Immunization",
+}
+SAFE_HEADER_WORDS = {
+    "reg", "no", "pin", "code", "date", "birth", "age", "sex", "gender",
+    "blood", "group", "unit", "units", "value", "result", "status", "type",
+    "id", "name", "full", "first", "last", "address", "city", "state",
+    "district", "hospital", "ward", "dept", "department", "test", "lab",
+    "vital", "vitals", "dose", "dosage", "freq", "frequency", "note",
+    "notes", "remark", "remarks", "visit", "tithi", "janm", "umar",
+    "naam", "pata", "gaon", "jila", "admission", "discharge", "doctor",
+    "physician", "chief", "complaint", "pulse", "rate", "temp", "spo2",
+    "bp", "weight", "height", "diagnosis", "clinical", "record", "report",
+    "file", "meta", "metadata", "source", "uploaded", "created",
+}
+
+
+def is_safe_structured_key(key: str) -> bool:
+    """Return True when a JSON key or CSV/TSV column header is a benign schema identifier."""
+    s = key.strip()
+    if not s:
+        return True
+    if classify_column(s) is not None or s in FHIR_RESOURCE_TYPES:
+        return True
+    low = s.lower()
+    if low in PRESERVED_NAME_PARENTS or low in METADATA_PERSON_KEYS or low in METADATA_FILENAME_KEYS:
+        return True
+    # Reject explicit PII patterns inside keys even if lowercase
+    if (
+        MRN_PATTERN.search(s)
+        or PHONE_PATTERN.search(s)
+        or ABHA_NUMBER_PATTERN.search(s)
+        or PAN_PATTERN.search(s)
+    ):
+        return False
+    if re.fullmatch(r"[a-z_][a-z0-9_]*", s) or re.fullmatch(r"[a-z]+[A-Z][A-Za-z0-9]*", s):
+        return True
+    tokens = [tok.lower() for tok in re.split(r"[\s_\-]+", s) if tok]
+    if tokens and all(tok in SAFE_HEADER_WORDS for tok in tokens):
+        return True
+    return False
 
 
 def is_doctor_name(text: str) -> bool:
@@ -248,6 +322,7 @@ class DetectionEngine:
         text: str,
         patient_pseudonym: str | None = None,
         date_shift_days: int = 0,
+        _b64_depth: int = 0,
     ) -> str:
         """Sanitize free text notes, discharge summaries, and narrative sections."""
         if not text:
@@ -256,9 +331,13 @@ class DetectionEngine:
         # Normalize Devanagari numerals for phone/identifier detection
         text = text.translate(DEVA_DIGIT_MAP)
 
-        # Process embedded base64 blocks recursively
+        # Process embedded base64 blocks recursively (with size & depth guards)
         text = process_base64_chunks(
-            text, lambda s: self.clean_text_content(s, patient_pseudonym, date_shift_days)
+            text,
+            lambda s: self.clean_text_content(
+                s, patient_pseudonym, date_shift_days, _b64_depth=_b64_depth + 1
+            ),
+            _depth=_b64_depth,
         )
 
         # 1. Direct identifiers
@@ -548,12 +627,94 @@ class DetectionEngine:
 
         return text
 
+    def _sanitize_attachment_payload(
+        self,
+        work: dict[str, Any],
+        patient_pseudonym: str | None,
+        date_shift_days: int,
+        _depth: int,
+    ) -> None:
+        """Decode base64 attachment safely with bomb/depth guards and sanitize inner text/JSON."""
+        raw_b64 = work["data"]
+        compact_b64 = re.sub(r"\s+", "", raw_b64)
+        if (len(compact_b64) * 3) // 4 > MAX_BASE64_DECODED_BYTES:
+            raise Base64BombError("Base64 attachment exceeds maximum decoded size (2 MB)")
+
+        pad = "=" * (-len(compact_b64) % 4)
+        try:
+            raw_bytes = base64.b64decode(compact_b64 + pad)
+        except (binascii.Error, ValueError):
+            return
+
+        if len(raw_bytes) > MAX_BASE64_DECODED_BYTES:
+            raise Base64BombError("Base64 attachment exceeds maximum decoded size (2 MB)")
+        if raw_bytes.startswith(b"\x1f\x8b"):
+            raise Base64BombError("Compressed payload inside base64 attachment rejected")
+        if _depth >= MAX_BASE64_DEPTH:
+            raise Base64BombError("Base64 attachment nesting depth exceeds limit")
+
+        ct = str(work.get("contentType", "")).lower()
+        is_text_like = any(t in ct for t in ("text/", "json", "xml", "fhir"))
+        try:
+            decoded = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            if is_text_like:
+                decoded = raw_bytes.decode("utf-8", "ignore")
+            else:
+                return
+
+        if not is_text_like and any(ord(c) < 32 and c not in "\r\n\t" for c in decoded):
+            return
+
+        if "json" in ct or decoded.lstrip().startswith(("{", "[")):
+            try:
+                inner_obj = json.loads(decoded)
+                cleaned_inner_obj = self.clean_structured_value(
+                    inner_obj,
+                    column_category=None,
+                    patient_pseudonym=patient_pseudonym,
+                    date_shift_days=date_shift_days,
+                    _depth=_depth + 1,
+                )
+                cleaned_inner = json.dumps(cleaned_inner_obj, ensure_ascii=False)
+            except json.JSONDecodeError:
+                cleaned_inner = self.clean_text_content(
+                    decoded, patient_pseudonym, date_shift_days, _b64_depth=_depth + 1
+                )
+        else:
+            cleaned_inner = self.clean_text_content(
+                decoded, patient_pseudonym, date_shift_days, _b64_depth=_depth + 1
+            )
+
+        work["data"] = base64.b64encode(cleaned_inner.encode("utf-8")).decode("ascii")
+
+    def _sanitize_metadata_filename(self, raw_val: str) -> str:
+        """Sanitize filename/path metadata so embedded names, MRNs, or paths never leak."""
+        has_path_sep = "/" in raw_val or "\\" in raw_val
+        has_pii_token = bool(
+            MRN_PATTERN.search(raw_val)
+            or PHONE_PATTERN.search(raw_val)
+            or AADHAAR_PATTERN.search(raw_val)
+            or PAN_PATTERN.search(raw_val)
+            or INSURANCE_ID_PATTERN.search(raw_val)
+            or re.search(r"[A-Z][a-z]+[_\-\s]+[A-Z][a-z]+", raw_val)
+            or re.search(r"\d{4,}", raw_val)
+        )
+        if has_path_sep or has_pii_token:
+            self._record_detection("PATIENT_NAME", 1)
+            suffix = Path(raw_val.strip()).suffix
+            digest = sha256_bytes(raw_val.encode("utf-8"))[:10]
+            return f"document_{digest}{suffix}"
+        return self.clean_text_content(raw_val)
+
     def clean_structured_value(
         self,
         value: Any,
         column_category: str | None = None,
         patient_pseudonym: str | None = None,
-        date_shift_days: int = 0
+        date_shift_days: int = 0,
+        parent_key: str | None = None,
+        _depth: int = 0,
     ) -> Any:
         """Sanitize a structured field value based on its classified column."""
         if value is None:
@@ -579,14 +740,21 @@ class DetectionEngine:
 
         if isinstance(value, list):
             return [
-                self.clean_structured_value(x, column_category, patient_pseudonym, date_shift_days)
+                self.clean_structured_value(
+                    x,
+                    column_category,
+                    patient_pseudonym,
+                    date_shift_days,
+                    parent_key=parent_key,
+                    _depth=_depth,
+                )
                 for x in value
             ]
 
         if isinstance(value, dict):
             # Specialized FHIR Patient resource handling
             if value.get("resourceType") == "Patient":
-                res = dict(value)
+                res = copy.deepcopy(value)
                 repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
                 real_patient_name = None
                 if "name" in res and isinstance(res["name"], list):
@@ -637,7 +805,7 @@ class DetectionEngine:
                                     addr["city"] = "[VILLAGE]"
                             if "postalCode" in addr and isinstance(addr["postalCode"], str):
                                 self._record_detection("PIN", 1)
-                                addr["postalCode"] = f"{addr['postalCode'][:3]}XXX"
+                                addr["postalCode"] = mask_pin_code(addr["postalCode"])
                 if "telecom" in res and isinstance(res["telecom"], list):
                     for tel in res["telecom"]:
                         if isinstance(tel, dict) and "value" in tel:
@@ -652,22 +820,22 @@ class DetectionEngine:
 
             # Preserve FHIR Organization (hospital) and Practitioner (doctor) names
             if value.get("resourceType") in ("Organization", "Practitioner"):
-                return dict(value)
+                return copy.deepcopy(value)
 
-            # Handle other FHIR resource types (Composition, Encounter, etc.)
+            work = copy.deepcopy(value)
             repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            if "subject" in value and isinstance(value["subject"], dict):
-                if "display" in value["subject"]:
-                    if not is_doctor_name(value["subject"]["display"]):
+            if "subject" in work and isinstance(work["subject"], dict):
+                if "display" in work["subject"]:
+                    if not is_doctor_name(work["subject"]["display"]):
                         self._record_detection("PATIENT_NAME", 1)
-                        value["subject"]["display"] = repl
-            if "patient" in value and isinstance(value["patient"], dict):
-                if "display" in value["patient"]:
-                    if not is_doctor_name(value["patient"]["display"]):
+                        work["subject"]["display"] = repl
+            if "patient" in work and isinstance(work["patient"], dict):
+                if "display" in work["patient"]:
+                    if not is_doctor_name(work["patient"]["display"]):
                         self._record_detection("PATIENT_NAME", 1)
-                        value["patient"]["display"] = repl
-            if "participant" in value and isinstance(value["participant"], list):
-                for p in value["participant"]:
+                        work["patient"]["display"] = repl
+            if "participant" in work and isinstance(work["participant"], list):
+                for p in work["participant"]:
                     if isinstance(p, dict) and "individual" in p and isinstance(p["individual"], dict):
                         disp = p["individual"].get("display", "")
                         if disp and not is_doctor_name(disp):
@@ -675,67 +843,87 @@ class DetectionEngine:
                             p["individual"]["display"] = "[RELATIVE_NAME]"
 
             # Check if visit object with patient name and narrative notes
-            if isinstance(value.get("patient"), dict) and "name" in value["patient"]:
-                pt_val = value["patient"]["name"]
+            if isinstance(work.get("patient"), dict) and "name" in work["patient"]:
+                pt_val = work["patient"]["name"]
                 if isinstance(pt_val, str) and pt_val.strip():
                     names_to_scrub = [pt_val.strip()]
                     first_n = pt_val.strip().split()[0]
                     if len(first_n) >= 3 and not is_doctor_name(first_n):
                         names_to_scrub.append(first_n)
-                    if "notes" in value and isinstance(value["notes"], str):
-                        notes_s = value["notes"]
+                    if "notes" in work and isinstance(work["notes"], str):
+                        notes_s = work["notes"]
                         for n_scrub in names_to_scrub:
                             if n_scrub in notes_s:
                                 notes_s = notes_s.replace(n_scrub, repl)
                                 self._record_detection("PATIENT_NAME", 1)
-                        value["notes"] = notes_s
+                        work["notes"] = notes_s
 
-            # Check for attachment data (base64)
-            if "contentType" in value and "data" in value and isinstance(value["data"], str):
-                try:
-                    raw_b64 = value["data"]
-                    decoded = base64.b64decode(raw_b64 + "=" * (-len(raw_b64) % 4)).decode("utf-8", "ignore")
-                    cleaned_inner = self.clean_text_content(decoded, patient_pseudonym, date_shift_days)
-                    re_encoded = base64.b64encode(cleaned_inner.encode("utf-8")).decode("ascii")
-                    value["data"] = re_encoded
-                except Exception:
-                    pass
-
-            # Check for export metadata
-            if "_export_meta" in value or "source_path" in value:
-                if "source_path" in value and isinstance(value["source_path"], str):
-                    value["source_path"] = re.sub(
-                        r"[\w]+_[\w]+_\d+", "sanitized_export", value["source_path"]
-                    )
+            # Check for attachment data (base64) with size & depth guards
+            if "contentType" in work and "data" in work and isinstance(work["data"], str):
+                self._sanitize_attachment_payload(work, patient_pseudonym, date_shift_days, _depth)
 
             cleaned_dict = {}
-            for k, v in value.items():
+            low_parent = (parent_key or "").lower()
+            for k, v in work.items():
                 str_k = str(k)
-                if str_k == "data" and "contentType" in value and isinstance(v, str):
+                low_k = str_k.lower()
+                if str_k == "data" and "contentType" in work and isinstance(v, str):
                     cleaned_dict["data"] = v
                     continue
 
-                if MRN_PATTERN.search(str_k):
+                if is_safe_structured_key(str_k):
+                    clean_k = str_k
+                elif MRN_PATTERN.search(str_k):
                     self._record_detection("MRN", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[MRN]"
-                elif (isinstance(v, str) and MRN_PATTERN.search(v)) or (
+                elif PHONE_PATTERN.search(str_k):
+                    self._record_detection("PHONE", 1)
+                    clean_k = "[PHONE]"
+                elif (
                     re.match(r"^[A-Z][a-z]+(?:\s+[A-Za-z]+){1,3}$", str_k)
-                    and str_k not in (
-                        "Patient", "Composition", "Encounter", "Condition", "Procedure",
-                        "Observation", "Bundle", "DocumentReference", "DiagnosticReport",
-                        "Organization", "Practitioner"
-                    )
+                    and not is_doctor_name(str_k)
+                    and not is_clinical_complaint(str_k)
                 ) or re.match(r"^[A-Z][a-z]+_[A-Z][a-z]+(?:_\d+)?$", str_k):
                     self._record_detection("PATIENT_NAME", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
                 else:
-                    clean_k = self.clean_text_content(str_k, patient_pseudonym)
+                    clean_k = self.clean_text_content(str_k, patient_pseudonym, _b64_depth=_depth)
 
                 sub_cat = classify_column(str_k)
+                if low_k in ("name", "title", "label", "text", "display") and (
+                    low_parent in PRESERVED_NAME_PARENTS or classify_column(low_parent) == "PRESERVED"
+                ):
+                    sub_cat = "PRESERVED"
+                elif low_k in ("name", "full_name", "first_name", "last_name") and classify_column(low_parent) == "RELATIVE_NAME":
+                    sub_cat = "RELATIVE_NAME"
+
+                # Preserve FHIR URI / UUID / URL references verbatim
+                if (
+                    low_k in ("fullurl", "reference", "system", "url")
+                    and isinstance(v, str)
+                    and re.match(r"^(?:urn:(?:uuid|oid):[A-Za-z0-9._:-]+|https?://[^\s]+)$", v.strip())
+                ):
+                    cleaned_dict[clean_k] = v
+                    continue
+
+                # Sanitize uploader/operator person names in metadata
+                if low_k in METADATA_PERSON_KEYS and isinstance(v, str) and v.strip():
+                    if not is_doctor_name(v):
+                        self._record_detection("PATIENT_NAME", 1)
+                        cleaned_dict[clean_k] = "[REDACTED_USER]"
+                    else:
+                        cleaned_dict[clean_k] = v
+                    continue
+
+                # Sanitize embedded source filenames/paths in metadata
+                if low_k in METADATA_FILENAME_KEYS and isinstance(v, str) and v.strip():
+                    cleaned_dict[clean_k] = self._sanitize_metadata_filename(v)
+                    continue
+
                 if (
                     date_shift_days
                     and isinstance(v, str)
-                    and str_k.lower() in (
+                    and low_k in (
                         "admission_date", "discharge_date", "visit_date",
                         "timestamp", "date", "start", "end", "effectivedatetime"
                     )
@@ -747,7 +935,12 @@ class DetectionEngine:
                     )
                 else:
                     cleaned_dict[clean_k] = self.clean_structured_value(
-                        v, sub_cat, patient_pseudonym, date_shift_days
+                        v,
+                        sub_cat,
+                        patient_pseudonym,
+                        date_shift_days,
+                        parent_key=str_k,
+                        _depth=_depth,
                     )
             return cleaned_dict
 

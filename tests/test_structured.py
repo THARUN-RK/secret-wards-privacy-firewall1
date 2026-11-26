@@ -5,8 +5,11 @@ import base64
 import json
 from pathlib import Path
 
+import pytest
+
 from backend.core.pipeline import RakshaPipeline
 from backend.detection.multilingual import DetectionEngine
+from backend.utils.text import Base64BombError
 
 
 def test_nested_json_keys_medication_and_metadata_bugs(tmp_path: Path):
@@ -110,3 +113,77 @@ def test_fhir_references_and_base64_roundtrip():
     assert "90011 22334" not in decoded
     assert "asthma" in decoded
     assert "Salbutamol 2 mg" in decoded
+
+
+def test_recursive_json_base64_bomb_and_depth_guards(tmp_path: Path):
+    eng = DetectionEngine()
+    inner_json = {
+        "patient": {"full_name": "Kiran Mehta", "mrn": "MRN-Z-9901"},
+        "clinical": {"medication": {"name": "Atorvastatin 20 mg"}},
+    }
+    inner_b64 = base64.b64encode(json.dumps(inner_json).encode("utf-8")).decode("ascii")
+    cleaned = eng.clean_structured_value(
+        {"contentType": "application/json", "data": inner_b64},
+        patient_pseudonym="PSN-KM99",
+    )
+    decoded_inner = json.loads(base64.b64decode(cleaned["data"]).decode("utf-8"))
+    assert decoded_inner["patient"]["full_name"] == "PSN-KM99"
+    assert decoded_inner["patient"]["mrn"] == "PSN-KM99"
+    assert decoded_inner["clinical"]["medication"]["name"] == "Atorvastatin 20 mg"
+
+    # >2 MB decoded payload must be rejected
+    oversized_b64 = base64.b64encode(b"A" * (2 * 1024 * 1024 + 512)).decode("ascii")
+    with pytest.raises(Base64BombError):
+        eng.clean_structured_value({"contentType": "text/plain", "data": oversized_b64})
+
+    # >3 nested base64 layers must be rejected
+    layer = "Patient: Test Name, MRN: SNJ-11-223344"
+    for _ in range(4):
+        layer = base64.b64encode(layer.encode("utf-8")).decode("ascii")
+    with pytest.raises(Base64BombError):
+        eng.clean_structured_value({"contentType": "text/plain", "data": layer})
+
+    # Pipeline quarantines file containing a base64 bomb cleanly
+    inp = tmp_path / "inp"
+    out = tmp_path / "out"
+    inp.mkdir()
+    (inp / "bomb.json").write_text(
+        json.dumps({"attachment": {"contentType": "text/plain", "data": oversized_b64}}),
+        encoding="utf-8",
+    )
+    rep = RakshaPipeline().run(inp, out)
+    assert rep["counts"]["files_quarantined"] == 1
+    assert rep["files"][0]["status"] == "quarantined"
+
+
+def test_csv_header_pii_redacted_while_fhir_clinical_resources_preserved(tmp_path: Path):
+    eng = DetectionEngine()
+    bundle = {
+        "resourceType": "Bundle",
+        "type": "collection",
+        "entry": [
+            {"resource": {"resourceType": "Organization", "name": "Apex Care Hospital"}},
+            {"resource": {"resourceType": "Practitioner", "name": [{"text": "Dr. Meera Iyer"}]}},
+            {
+                "resource": {
+                    "resourceType": "Observation",
+                    "code": {"text": "Hemoglobin A1c"},
+                    "valueQuantity": {"value": 7.4, "unit": "%"},
+                }
+            },
+        ],
+    }
+    res = eng.clean_structured_value(bundle, patient_pseudonym="PSN-FHIR99")
+    assert res["entry"][0]["resource"]["name"] == "Apex Care Hospital"
+    assert res["entry"][1]["resource"]["name"][0]["text"] == "Dr. Meera Iyer"
+    assert res["entry"][2]["resource"]["code"]["text"] == "Hemoglobin A1c"
+    assert res["entry"][2]["resource"]["valueQuantity"] == {"value": 7.4, "unit": "%"}
+
+    inp = tmp_path / "inp"
+    out = tmp_path / "out"
+    inp.mkdir()
+    (inp / "hdr.csv").write_text("Aarav Kulkarni,diagnosis\n9812345670,Asthma\n", encoding="utf-8")
+    RakshaPipeline().run(inp, out)
+    san_hdr = (out / "sanitized" / "hdr.csv").read_text(encoding="utf-8")
+    assert "Aarav Kulkarni" not in san_hdr
+    assert "Asthma" in san_hdr

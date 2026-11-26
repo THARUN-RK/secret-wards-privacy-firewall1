@@ -9,6 +9,12 @@ from typing import Callable
 
 _B64_REGEX = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
 _CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+MAX_BASE64_DECODED_BYTES = 2 * 1024 * 1024
+MAX_BASE64_DEPTH = 3
+
+
+class Base64BombError(ValueError):
+    """Raised when a base64 payload exceeds size, compression, or nesting safety limits."""
 
 
 def normalize_text(text: str) -> str:
@@ -27,22 +33,45 @@ def encode_crockford(num: int, length: int = 6) -> str:
     return "".join(chars)
 
 
-def process_base64_chunks(text: str, cleaner_fn: Callable[[str], str]) -> str:
+def process_base64_chunks(
+    text: str,
+    cleaner_fn: Callable[[str], str],
+    _depth: int = 0,
+    max_depth: int = MAX_BASE64_DEPTH,
+    max_decoded_bytes: int = MAX_BASE64_DECODED_BYTES,
+) -> str:
     """Find base64 blocks in text (e.g. attachments), decode, sanitize inner content,
 
-    and replace with sanitized base64.
+    and replace with sanitized base64. Rejects payloads exceeding decoded size or nesting limits.
     """
     def _repl(match: re.Match) -> str:
         tok = match.group(0)
+        if (len(tok) * 3) // 4 > max_decoded_bytes:
+            raise Base64BombError("Base64 decoded payload exceeds maximum allowed size")
         pad = "=" * (-len(tok) % 4)
         try:
-            raw_bytes = base64.b64decode(tok + pad)
-            decoded = raw_bytes.decode("utf-8")
-            cleaned = cleaner_fn(decoded)
-            re_encoded = base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
-            return re_encoded
-        except Exception:
+            raw_bytes = base64.b64decode(tok + pad, validate=True)
+        except (binascii.Error, ValueError):
             return tok
+
+        if len(raw_bytes) > max_decoded_bytes:
+            raise Base64BombError("Base64 decoded payload exceeds maximum allowed size")
+        if raw_bytes.startswith(b"\x1f\x8b"):
+            raise Base64BombError("Compressed payload inside base64 rejected")
+
+        try:
+            decoded = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return tok
+
+        if not any(ch.isalpha() for ch in decoded) or any(ord(c) < 32 and c not in "\r\n\t" for c in decoded):
+            return tok
+        if _depth >= max_depth:
+            raise Base64BombError("Base64 nesting depth exceeds maximum allowed limit")
+
+        cleaned = cleaner_fn(decoded)
+        re_encoded = base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
+        return re_encoded
 
     return _B64_REGEX.sub(_repl, text)
 

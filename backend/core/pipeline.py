@@ -21,7 +21,13 @@ import time
 from pathlib import Path
 from typing import Any, Tuple
 
-from backend.detection.multilingual import DetectionEngine, classify_column
+from backend.detection.multilingual import (
+    DetectionEngine,
+    classify_column,
+    is_clinical_complaint,
+    is_doctor_name,
+    is_safe_structured_key,
+)
 from backend.ingestion.encoding import decode_bytes
 from backend.linkage.resolver import IdentityResolver
 from backend.privacy.dateshift import shift_date_by_days, shift_date_string
@@ -64,8 +70,12 @@ def get_peak_rss_mb() -> float:
 
             pmc = PROCESS_MEMORY_COUNTERS()
             pmc.cb = ctypes.sizeof(pmc)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            fn = getattr(ctypes.windll.kernel32, "K32GetProcessMemoryInfo", None) or ctypes.windll.psapi.GetProcessMemoryInfo
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            handle = kernel32.GetCurrentProcess()
+            fn = getattr(kernel32, "K32GetProcessMemoryInfo", None) or ctypes.windll.psapi.GetProcessMemoryInfo
+            fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+            fn.restype = wintypes.BOOL
             if fn(handle, ctypes.byref(pmc), pmc.cb):
                 return round(pmc.PeakWorkingSetSize / (1024.0 * 1024.0), 1)
         except Exception:
@@ -301,13 +311,20 @@ class RakshaPipeline:
                     delimiter = item["delimiter"]
                     col_cats = [classify_column(h) for h in header]
 
-                    # Sanitize header: if header itself has MRN, phone, or person name, replace generically
+                    # Sanitize header: preserve schema/clinical headers; redact explicit PII headers
                     clean_header = []
                     for h_idx, h in enumerate(header):
-                        if (
-                            MRN_IN_FNAME.search(h)
-                            or PHONE_IN_FNAME.search(h)
-                            or re.match(r"^[A-Z][a-z]+(?:[\s_]+[A-Z][a-z]+)+$", h.strip())
+                        h_strip = h.strip()
+                        if is_safe_structured_key(h_strip):
+                            clean_header.append(h)
+                        elif (
+                            MRN_IN_FNAME.search(h_strip)
+                            or PHONE_IN_FNAME.search(h_strip)
+                            or (
+                                re.match(r"^[A-Z][a-z]+(?:[\s_]+[A-Z][a-z]+)+$", h_strip)
+                                and not is_doctor_name(h_strip)
+                                and not is_clinical_complaint(h_strip)
+                            )
                         ):
                             clean_header.append(f"patient_{h_idx}")
                         else:
@@ -391,7 +408,8 @@ class RakshaPipeline:
                     else:
                         cleaned_data = {}
                         for k, v in data.items():
-                            clean_k = self.detector.clean_text_content(str(k))
+                            str_k = str(k)
+                            clean_k = str_k if is_safe_structured_key(str_k) else self.detector.clean_text_content(str_k)
                             if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
                                 cleaned_list = []
                                 pointer_k = k.replace("~", "~0").replace("/", "~1")
@@ -401,7 +419,7 @@ class RakshaPipeline:
                                     pid = get_patient_pseudonym(canon_key)
                                     shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
                                     cleaned_sub = self.detector.clean_structured_value(
-                                        sub_item, patient_pseudonym=pid, date_shift_days=shift_days
+                                        sub_item, patient_pseudonym=pid, date_shift_days=shift_days, parent_key=str_k
                                     )
                                     cleaned_list.append(cleaned_sub)
 
@@ -415,7 +433,9 @@ class RakshaPipeline:
                                         self.stats.records_linked += 1
                                 cleaned_data[clean_k] = cleaned_list
                             else:
-                                cleaned_data[clean_k] = self.detector.clean_structured_value(v)
+                                cleaned_data[clean_k] = self.detector.clean_structured_value(
+                                    v, column_category=classify_column(str_k), parent_key=str_k
+                                )
 
                     out_dest.write_text(
                         json.dumps(cleaned_data, ensure_ascii=False, indent=2) + "\n",
@@ -451,6 +471,7 @@ class RakshaPipeline:
                 self.stats.files_sanitized += 1
 
             except Exception as exc:
+                out_dest.unlink(missing_ok=True)
                 entry.update(output=None, status="quarantined", reason=type(exc).__name__)
                 file_entries.append(entry)
                 self.stats.files_quarantined += 1
