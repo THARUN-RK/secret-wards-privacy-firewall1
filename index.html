@@ -6,7 +6,7 @@
   <title>RAKSHA — Secret Wards | Multilingual Privacy Firewall</title>
   <meta name="description" content="Regional Anonymization, Knowledge-preserving Security & Health Analytics. Hybrid 3D Healthcare & Cybersecurity Command Centre for Track 3: Secret Wards.">
   <meta name="raksha-api-base" content="">
-  <script src="/config.js" onerror="void 0"></script>
+  <script src="./config.js" onerror="void 0"></script>
   
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -121,9 +121,9 @@
 
       <!-- Live Environment Status Badges -->
       <div class="flex items-center space-x-3 text-xs font-mono">
-        <div class="flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-emerald-950/60 border border-emerald-800/60 text-emerald-400">
+        <div id="backend-mode-pill" class="flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-emerald-950/60 border border-emerald-800/60 text-emerald-400">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-          <span>SYSTEM READY</span>
+          <span id="backend-mode-label">CHECKING BACKEND...</span>
         </div>
         <div class="hidden md:flex items-center space-x-1 px-2.5 py-1 rounded-md bg-navy-800 border border-slate-700 text-slate-300">
           <i data-lucide="cpu" class="w-3.5 h-3.5 text-cyan-400"></i>
@@ -927,6 +927,14 @@
             <input type="number" id="setting-date-shift" value="180" class="w-full bg-navy-900 border border-slate-700 rounded p-2 text-slate-200">
           </div>
           <div>
+            <label class="text-slate-300 block mb-1">Optional Hosted FastAPI Backend URL (for GitHub Pages):</label>
+            <div class="flex gap-2">
+              <input type="url" id="setting-api-base" placeholder="https://raksha-privacy-firewall-api.onrender.com (leave empty for local/same-origin)" class="flex-1 bg-navy-900 border border-slate-700 rounded p-2 text-slate-200">
+              <button onclick="saveApiBaseSetting()" class="px-3 py-2 bg-cyan-700 hover:bg-cyan-600 text-white font-bold rounded cursor-pointer">APPLY</button>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-1">Static GitHub Pages cannot run Python directly. Run locally via <code>uvicorn backend.api.app:app --port 8080</code> or connect a hosted FastAPI backend URL.</p>
+          </div>
+          <div>
             <label class="text-slate-300 block mb-1">Secret Key Status:</label>
             <input type="text" disabled value="CONFIGURED (RAKSHA_SECRET in Environment)" class="w-full bg-navy-900/60 border border-slate-800 rounded p-2 text-emerald-400">
             <p class="text-[10px] text-slate-500 mt-1">Secret is never displayed or committed to protect release unlinkability.</p>
@@ -1125,10 +1133,75 @@
     let executionChartInstance = null;
     let cachedFiles = [];
 
+    let backendOnline = false;
+
     function getApiBase() {
+      const urlParam = new URLSearchParams(window.location.search).get('api') || '';
+      const stored = localStorage.getItem('raksha_api_base') || '';
       const meta = document.querySelector('meta[name="raksha-api-base"]')?.getAttribute('content') || '';
-      const raw = (window.RAKSHA_API_BASE || meta || '').trim();
+      const raw = (urlParam || stored || window.RAKSHA_API_BASE || meta || '').trim();
       return raw.replace(/\/+$/, '');
+    }
+
+    function isStaticPagesWithoutApi() {
+      return window.location.hostname.endsWith('.github.io') && !getApiBase();
+    }
+
+    async function checkBackendConnectivity() {
+      const pill = document.getElementById('backend-mode-pill');
+      const label = document.getElementById('backend-mode-label');
+      const apiInput = document.getElementById('setting-api-base');
+      if (apiInput) apiInput.value = getApiBase();
+
+      if (isStaticPagesWithoutApi()) {
+        backendOnline = false;
+        if (label) label.innerText = 'STATIC UI (GITHUB PAGES)';
+        if (pill) {
+          pill.classList.remove('bg-emerald-950/60', 'border-emerald-800/60', 'text-emerald-400');
+          pill.classList.add('bg-amber-950/60', 'border-amber-800/60', 'text-amber-300');
+        }
+        return false;
+      }
+
+      try {
+        const res = await fetch(apiUrl('/api/status'));
+        if (res.ok) {
+          backendOnline = true;
+          if (label) label.innerText = 'BACKEND: ONLINE';
+          return true;
+        }
+      } catch (_) {}
+
+      backendOnline = false;
+      if (label) label.innerText = 'BACKEND: OFFLINE';
+      if (pill) {
+        pill.classList.remove('bg-emerald-950/60', 'border-emerald-800/60', 'text-emerald-400');
+        pill.classList.add('bg-amber-950/60', 'border-amber-800/60', 'text-amber-300');
+      }
+      return false;
+    }
+
+    function saveApiBaseSetting() {
+      const input = document.getElementById('setting-api-base');
+      const statusEl = document.getElementById('policy-save-status');
+      const val = (input?.value || '').trim().replace(/\/+$/, '');
+      if (val) {
+        localStorage.setItem('raksha_api_base', val);
+      } else {
+        localStorage.removeItem('raksha_api_base');
+      }
+      checkBackendConnectivity().then((ok) => {
+        if (statusEl) {
+          statusEl.innerText = ok
+            ? `Connected to FastAPI backend: ${val || 'same-origin'}`
+            : 'Saved API setting. Backend unreachable — verify URL or run locally.';
+        }
+        if (ok) {
+          fetchStatus();
+          loadFileList();
+          loadPolicySettings();
+        }
+      });
     }
 
     function apiUrl(path) {
@@ -1847,14 +1920,22 @@
     }
 
     // On Load
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       lucide.createIcons();
       initThreeHero();
       initCharts();
       if (getSessionId()) setSessionId(getSessionId());
-      fetchStatus();
-      loadFileList();
-      loadPolicySettings();
+      const online = await checkBackendConnectivity();
+      if (online) {
+        fetchStatus();
+        loadFileList();
+        loadPolicySettings();
+      } else if (isStaticPagesWithoutApi()) {
+        setIngestionStatus(
+          'Static GitHub Pages mode: local CSV/TSV/JSON/JSONL/TXT preview is active. To execute the Python privacy pipeline, run locally (uvicorn backend.api.app:app --port 8080) or set your hosted FastAPI URL in Settings.',
+          'info'
+        );
+      }
     });
   </script>
 </body>
