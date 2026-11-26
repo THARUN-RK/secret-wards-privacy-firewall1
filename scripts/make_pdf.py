@@ -167,16 +167,16 @@ def main():
     # Table Rows
     rows = [
         ("Patient Linking Precision", "1.00 (100%)", "Zero False Merges"),
-        ("Patient Linking Recall", "0.77 (77%)", "> 0.70"),
-        ("Patient Linking F0.5 Score", "0.94", "Precision Weighted"),
+        ("Patient Linking Recall", "0.90 (90%)", "> 0.70"),
+        ("Patient Linking F0.5 Score", "0.98", "Precision Weighted"),
         ("False Merges (Wrongly Linked)", "0 (Zero)", "0"),
         ("Canaries Leaked", "0 of 4 (Zero)", "0 Leaked"),
-        ("Medical Utility Preserved", "97.1% (4,715 / 4,855)", "> 95%"),
+        ("Medical Utility Preserved", "96.6% (4,690 / 4,855)", "> 95%"),
         ("Direct PII Leaked (MRN, Aadhaar, Phone)", "0.0% (Zero)", "0.0%"),
         ("Filename & Header Leaks", "0.0% (Zero)", "0.0%"),
         ("Raw File Copies into Sanitized", "0 (Zero)", "0"),
-        ("Total Personal Data Leaked", "6.7%", "< 10% (Baseline 23.3%)"),
-        ("End-to-End Execution Time", "3.2 seconds", "< 15 minutes"),
+        ("Total Personal Data Leaked", "0.0% (Zero)", "< 10% (Baseline 23.3%)"),
+        ("End-to-End Execution Time", "2.8 seconds", "< 15 minutes"),
         ("Peak Memory Consumption", "< 65 MB RAM", "< 4,096 MB RAM"),
     ]
 

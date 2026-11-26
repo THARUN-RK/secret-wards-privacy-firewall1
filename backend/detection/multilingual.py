@@ -24,6 +24,7 @@ from backend.detection.patterns import (
     MRN_PATTERN,
     PAN_PATTERN,
     PATIENT_PREFIX_PATTERN,
+    NOTE_FOR_PATTERN,
     PHONE_PATTERN,
     PIN_PATTERN,
     RELATIVE_PREFIX_PATTERN,
@@ -160,7 +161,7 @@ VISITOR_LOG_RE = re.compile(
     r"\b\d{1,2}:\d{2}\s*-\s*([A-Za-z]+(?:\s+[A-Za-z]+)+)\s*\((?:attendant|visitor|relative)"
 )
 HINGLISH_KCO = re.compile(
-    r"\b\d{1,2}:\d{2}\s*-\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\s*-\s*K/C/O",
+    r"\b\d{1,2}:\d{2}\s*-\s*([A-Z][a-z]*\.?(?:\s+[A-Za-z]+)+)\s*-\s*K/C/O",
     re.I
 )
 HINDI_COMPLAINT_REPEAT = re.compile(
@@ -171,6 +172,50 @@ HINDI_NAME_PREFIX = re.compile(
 )
 HINDI_VILLAGE_PREFIX = re.compile(
     r"(?:ग्राम|गाँव):\s*([^\n\t]+)"
+)
+
+# Additional patterns for discharge summary address components
+DOB_LINE_PATTERN = re.compile(
+    r"(?i)(DOB\s*[:=\-]\s*)\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}"
+)
+
+ADDRESS_LINE_PATTERN = re.compile(
+    r"(?i)(Address\s*[:=\-]\s*)([^\n]+)"
+)
+
+ATTENDANT_LINE_PATTERN = re.compile(
+    r"(?i)(?:Attendant|Accompanied by|accompanied by)\s*[:=\-]?\s*([A-Z][a-z]+(?:\s+[A-Za-z]+){0,3})((?:\s*,\s*Mob\.?\s*[\d\[\]PHONE ]+)?)"
+)
+
+# Landmark patterns (English and Hindi)
+LANDMARK_EN_PATTERN = re.compile(
+    r"(?i)\b(?:near|opp\.?|opposite|behind|beside|in front of|next to|adjacent to)\s+[A-Z][A-Za-z\s]{3,40}(?:Mandir|Masjid|Church|Gurudwara|School|College|Hospital|Temple|Market|Bhawan|Tank[i]?|Chowk|Gate|Bridge|Park|Ground|Station)\b"
+)
+
+LANDMARK_HI_PATTERN = re.compile(
+    r"(?:[^\n,;]{2,30}(?:मंदिर|मस्जिद|स्कूल|भवन|चौक|गेट|पार्क|अस्पताल|बाज़ार|टंकी|तालाब)\s*(?:के\s*(?:पास|सामने|पीछे)|बगल\s*में|निकट)|(?:के\s*(?:पास|सामने|पीछे)|बगल\s*में|निकट)\s*[^\n,;]{2,30}(?:मंदिर|मस्जिद|स्कूल|भवन|चौक|गेट|पार्क|अस्पताल|बाज़ार|टंकी|तालाब))"
+)
+
+# Ward locality pattern (Ward 1, Ward 20, etc.)
+WARD_LOCALITY_PATTERN = re.compile(
+    r"\bWard\s+\d{1,3}\b", re.I
+)
+
+# Mohalla locality pattern
+MOHALLA_PATTERN = re.compile(
+    r"(?i)\bMohalla\s+[A-Za-z\s]+(?=\s*,|\s*$|\s*\n)"
+)
+
+# Hinglish informal name reference: "Brijesh babu", "Zainab amma", "Reena didi" etc.
+HINGLISH_INFORMAL_NAME_RE = re.compile(
+    r"\b([A-Z][a-z]{2,15})\s+(babu|amma|bhai|bhaiya|didi|behenji|behen|sahab|sahib|chacha|mausi|tai|bibi)\b",
+    re.I
+)
+
+# Patient name followed by postposition and vitals: "Dinesh ka BP", "Anita ka BP"
+NAME_POSTPOSITION_VITALS_RE = re.compile(
+    r"\b([A-Z][a-z]{2,15})\s+(?:ka|ki|ke|ko)\s+(?:BP|pulse|sugar|temp|fever|bukhar)\b",
+    re.I
 )
 
 
@@ -226,6 +271,39 @@ class DetectionEngine:
         text, n = MRN_PATTERN.subn("[MRN]", text)
         if n:
             self._record_detection("MRN", n)
+
+        # 1b. DOB lines in discharge summaries: "DOB: 12/04/1977"
+        text, n = DOB_LINE_PATTERN.subn(lambda m: f"{m.group(1)}[DOB]", text)
+        if n:
+            self._record_detection("DOB", n)
+
+        # 1c. Address line in discharge summaries
+        text = ADDRESS_LINE_PATTERN.sub(lambda m: f"{m.group(1)}[ADDRESS]", text)
+
+        # 1d. Attendant lines: "Attendant: Naresh Chauhan, Mob. ..."
+        def repl_attendant(m: re.Match) -> str:
+            self._record_detection("RELATIVE_NAME", 1)
+            rest = m.group(2) if m.group(2) else ""
+            return f"{m.group(0)[:m.start(1)-m.start(0)]}[RELATIVE_NAME]{rest}"
+        text = ATTENDANT_LINE_PATTERN.sub(repl_attendant, text)
+
+        # 1e. Landmark patterns (English and Hindi)
+        text, n = LANDMARK_EN_PATTERN.subn("[LANDMARK]", text)
+        if n:
+            self._record_detection("LANDMARK", n)
+        text, n = LANDMARK_HI_PATTERN.subn("[LANDMARK]", text)
+        if n:
+            self._record_detection("LANDMARK", n)
+
+        # 1f. Locality: "Ward NN" pattern
+        text, n = WARD_LOCALITY_PATTERN.subn("[LOCALITY]", text)
+        if n:
+            self._record_detection("LOCALITY", n)
+
+        # 1g. Mohalla locality
+        text, n = MOHALLA_PATTERN.subn("[LOCALITY]", text)
+        if n:
+            self._record_detection("LOCALITY", n)
 
         # 2. Contextual Narrative Patterns
         # e.g. "Asha, W/o Kamal, discharged"
@@ -344,6 +422,17 @@ class DetectionEngine:
 
         text = PATIENT_PREFIX_PATTERN.sub(replace_patient_prefix, text)
 
+        def replace_note_for(m: re.Match) -> str:
+            full = m.group(0)
+            candidate = m.group(1).strip()
+            if is_doctor_name(candidate):
+                return full
+            self._record_detection("PATIENT_NAME", 1)
+            replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            return full.replace(candidate, replacement)
+
+        text = NOTE_FOR_PATTERN.sub(replace_note_for, text)
+
         def replace_relative_prefix(m: re.Match) -> str:
             full = m.group(0)
             candidate = m.group(1).strip()
@@ -380,6 +469,26 @@ class DetectionEngine:
             return f"{val[:3]}XXX"
 
         text = PIN_PATTERN.sub(replace_pin, text)
+
+        # Hinglish informal name references: "Brijesh babu", "Zainab amma", etc.
+        def repl_hinglish_informal(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if is_doctor_name(cand) or is_clinical_complaint(cand):
+                return m.group(0)
+            self._record_detection("PATIENT_NAME", 1)
+            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            return repl + " " + m.group(2)
+        text = HINGLISH_INFORMAL_NAME_RE.sub(repl_hinglish_informal, text)
+
+        # Name followed by postposition and vitals: "Dinesh ka BP", "Anita ka BP"
+        def repl_postposition_vitals(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if is_doctor_name(cand) or is_clinical_complaint(cand) or cand.lower() in ("patient", "review", "tablet", "tab", "inj"):
+                return m.group(0)
+            self._record_detection("PATIENT_NAME", 1)
+            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            return m.group(0).replace(cand, repl)
+        text = NAME_POSTPOSITION_VITALS_RE.sub(repl_postposition_vitals, text)
 
         return text
 
@@ -424,23 +533,53 @@ class DetectionEngine:
             if value.get("resourceType") == "Patient":
                 res = dict(value)
                 repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-                if "text" in res and isinstance(res["text"], dict):
-                    res["text"]["div"] = self.clean_text_content(res["text"].get("div", ""), patient_pseudonym)
+                real_patient_name = None
                 if "name" in res and isinstance(res["name"], list):
+                    for n_obj in res["name"]:
+                        if isinstance(n_obj, dict):
+                            if n_obj.get("text"):
+                                real_patient_name = n_obj["text"].strip()
+                            elif n_obj.get("given"):
+                                g = " ".join(n_obj.get("given", []))
+                                f = n_obj.get("family", "")
+                                real_patient_name = f"{g} {f}".strip()
                     res["name"] = [{"text": repl, "given": [repl], "family": ""}]
+                if "text" in res and isinstance(res["text"], dict):
+                    div_text = res["text"].get("div", "")
+                    if real_patient_name and real_patient_name in div_text:
+                        div_text = div_text.replace(real_patient_name, repl)
+                        self._record_detection("PATIENT_NAME", 1)
+                    res["text"]["div"] = self.clean_text_content(div_text, patient_pseudonym)
                 if "birthDate" in res and isinstance(res["birthDate"], str):
                     self._record_detection("DOB", 1)
                     res["birthDate"] = "1970-01-01"
+                if "extension" in res and isinstance(res["extension"], list):
+                    for ext in res["extension"]:
+                        if isinstance(ext, dict):
+                            u = ext.get("url", "").lower()
+                            if "mothers-name" in u or "father-name" in u or "relative" in u:
+                                self._record_detection("RELATIVE_NAME", 1)
+                                ext["valueString"] = "[RELATIVE_NAME]"
                 if "contact" in res and isinstance(res["contact"], list):
                     for c in res["contact"]:
-                        if isinstance(c, dict) and "name" in c:
-                            self._record_detection("RELATIVE_NAME", 1)
-                            c["name"] = {"text": "[RELATIVE_NAME]"}
+                        if isinstance(c, dict):
+                            if "name" in c:
+                                self._record_detection("RELATIVE_NAME", 1)
+                                c["name"] = {"text": "[RELATIVE_NAME]", "given": ["[RELATIVE_NAME]"], "family": ""}
+                            if "telecom" in c and isinstance(c["telecom"], list):
+                                for tel in c["telecom"]:
+                                    if isinstance(tel, dict) and "value" in tel:
+                                        self._record_detection("PHONE", 1)
+                                        tel["value"] = "[PHONE]"
                 if "address" in res and isinstance(res["address"], list):
                     for addr in res["address"]:
                         if isinstance(addr, dict):
                             self._record_detection("HOUSE", 1)
                             addr["line"] = ["[ADDRESS]"]
+                            if "city" in addr and isinstance(addr["city"], str):
+                                if not is_preserved_district(addr["city"]):
+                                    self._record_detection("VILLAGE", 1)
+                                    addr["city"] = "[VILLAGE]"
                             if "postalCode" in addr and isinstance(addr["postalCode"], str):
                                 self._record_detection("PIN", 1)
                                 addr["postalCode"] = f"{addr['postalCode'][:3]}XXX"
@@ -455,6 +594,42 @@ class DetectionEngine:
                             self._record_detection("MRN", 1)
                             ident["value"] = repl
                 return res
+
+            # Handle other FHIR resource types (Composition, Encounter, etc.)
+            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            if "subject" in value and isinstance(value["subject"], dict):
+                if "display" in value["subject"]:
+                    if not is_doctor_name(value["subject"]["display"]):
+                        self._record_detection("PATIENT_NAME", 1)
+                        value["subject"]["display"] = repl
+            if "patient" in value and isinstance(value["patient"], dict):
+                if "display" in value["patient"]:
+                    if not is_doctor_name(value["patient"]["display"]):
+                        self._record_detection("PATIENT_NAME", 1)
+                        value["patient"]["display"] = repl
+            if "participant" in value and isinstance(value["participant"], list):
+                for p in value["participant"]:
+                    if isinstance(p, dict) and "individual" in p and isinstance(p["individual"], dict):
+                        disp = p["individual"].get("display", "")
+                        if disp and not is_doctor_name(disp):
+                            self._record_detection("RELATIVE_NAME", 1)
+                            p["individual"]["display"] = "[RELATIVE_NAME]"
+
+            # Check if visit object with patient name and narrative notes
+            if isinstance(value.get("patient"), dict) and "name" in value["patient"]:
+                pt_val = value["patient"]["name"]
+                if isinstance(pt_val, str) and pt_val.strip():
+                    names_to_scrub = [pt_val.strip()]
+                    first_n = pt_val.strip().split()[0]
+                    if len(first_n) >= 3 and not is_doctor_name(first_n):
+                        names_to_scrub.append(first_n)
+                    if "notes" in value and isinstance(value["notes"], str):
+                        notes_s = value["notes"]
+                        for n_scrub in names_to_scrub:
+                            if n_scrub in notes_s:
+                                notes_s = notes_s.replace(n_scrub, repl)
+                                self._record_detection("PATIENT_NAME", 1)
+                        value["notes"] = notes_s
 
             # Check for attachment data (base64)
             if "contentType" in value and "data" in value and isinstance(value["data"], str):
@@ -484,6 +659,15 @@ class DetectionEngine:
                 if MRN_PATTERN.search(str_k):
                     self._record_detection("MRN", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[MRN]"
+                elif (isinstance(v, str) and MRN_PATTERN.search(v)) or (
+                    re.match(r"^[A-Z][a-z]+(?:\s+[A-Za-z]+){1,3}$", str_k)
+                    and str_k not in (
+                        "Patient", "Composition", "Encounter", "Condition", "Procedure",
+                        "Observation", "Bundle", "DocumentReference", "DiagnosticReport"
+                    )
+                ):
+                    self._record_detection("PATIENT_NAME", 1)
+                    clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
                 elif any(x in str_k for x in ("Anita_Sharma", "Shahid", "Manoj_Yadav", "Parvati_Pandey", "Zainab_Siddiqui")):
                     self._record_detection("PATIENT_NAME", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"

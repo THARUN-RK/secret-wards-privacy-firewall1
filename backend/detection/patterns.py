@@ -57,19 +57,23 @@ PIN_PATTERN = re.compile(
 
 # Contextual patterns for free text notes
 PATIENT_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:patient(?:\s*name)?|pt\.?(?:\s*name)?|name|मरीज(?:\s*का\s*नाम)?|रोगी(?:\s*का\s*नाम)?)\s*[:=\-]\s*([^\n,;|/]+)"
+    r"(?i)\b(?:patient(?:\s*name)?|pt\.?(?:\s*name)?|referral(?:\s*for)?|name|मरीज(?:\s*का\s*नाम)?|रोगी(?:\s*का\s*नाम)?)\s*[:=\-]\s*([^\n,;|/()]+)"
+)
+
+NOTE_FOR_PATTERN = re.compile(
+    r"(?i)\b(?:opd\s+)?note\s+for\s+([A-Z][a-z]+(?:\s+[A-Za-z]+){1,3})"
 )
 
 RELATIVE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:[swd]/o|c/o|father(?:'s)?(?:\s*name)?|husband(?:'s)?(?:\s*name)?|guardian|माता|पिता|पति|पुत्र|पुत्री)\s*[:=\-]?\s*([^\n,;|/]+)"
+    r"(?i)\b(?:[swd]/o|c/o|father(?:'s)?(?:\s*name)?|husband(?:'s)?(?:\s*name)?|guardian|attendant(?:\s*name)?|caregiver|माता|पिता|पति|पुत्र|पुत्री)\s*[:=\-]?\s*([^\n,;|/()]+)"
 )
 
 VILLAGE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:village|vill|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला)\s*[:=\-]?\s*([^\n,;|/]+)"
+    r"(?i)(?:village|vill|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला)\s*[:=\-]?\s*([^\n,;|/()]+)"
 )
 
 HOUSE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:house|flat|h\.no|h\s*no|मकान)\s*(?:no\.?|number)?\s*[:=\-]?\s*([^\n,;|/]+)"
+    r"(?i)(?:house|flat|h\.no|h\s*no|मकान)\s*(?:no\.?|number)?\s*[:=\-]?\s*([^\n,;|/()]+)"
 )
 
 # Date formats (DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD, DD-MM-YYYY, etc.)

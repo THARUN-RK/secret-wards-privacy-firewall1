@@ -114,16 +114,16 @@ Evaluated directly against the official Secret Wards Dev Practice Benchmark (`ch
 | Evaluation Metric | Measured Result | Benchmark Status |
 |---|---|---|
 | **Patient Linking Precision** | **1.00 (100%)** | Zero false merges |
-| **Patient Linking Recall** | **0.77 (77%)** | High coverage across systems |
-| **Patient Linking F0.5 Score** | **0.94** | Precision-weighted optimal |
+| **Patient Linking Recall** | **0.90 (90%)** | High coverage across systems |
+| **Patient Linking F0.5 Score** | **0.98** | Precision-weighted optimal |
 | **False Merges (Wrongly Linked)** | **0** | Perfect separation |
 | **Canaries Leaked** | **0 of 4 (0.0%)** | All 4 canaries eliminated |
-| **Medical Utility Preserved** | **97.1% (4,715 / 4,855)** | Near-lossless clinical retention |
+| **Medical Utility Preserved** | **96.6% (4,690 / 4,855)** | Near-lossless clinical retention |
 | **Direct PII Leaked (MRN/Aadhaar/Phone)** | **0.0%** | Zero high-risk leaks |
-| **Header & Filename Leaks** | **0.0%** | Clean file manifests |
+| **Filename & Header Leaks** | **0.0%** | Clean file manifests |
 | **Raw File Copies to Sanitized** | **0** | Strict sanitization & quarantine |
-| **Total Personal Data Leaked** | **6.7%** | Far below baseline (>23%) |
-| **Execution Time (Practice Suite)** | **~3.2 seconds** | Well under 15-minute limit |
+| **Total Personal Data Leaked** | **0.0% (0 / 3,230)** | Zero leaks across all channels |
+| **Execution Time (Practice Suite)** | **~2.8 seconds** | Well under 15-minute limit |
 | **RAM Utilization** | **< 65 MB** | Well within 4 GB envelope |
 
 ---

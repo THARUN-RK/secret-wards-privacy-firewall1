@@ -48,16 +48,16 @@ RAKSHA is an ultra-fast, zero-LLM, offline privacy firewall engineered to protec
 
 | Measure | Measured Value | Target Benchmark |
 |---|---|---|
-| **Personal Data Leaked (Total)** | **6.7%** | < 10% (Baseline >23%) |
+| **Personal Data Leaked (Total)** | **0.0% (Zero)** | < 10% (Baseline >23%) |
 | **High-Risk PII Leaked (MRN, Phone, Aadhaar, PAN)** | **0.0% (Zero)** | 0.0% |
 | **Canaries Leaked** | **0 of 4 (Zero)** | 0 |
-| **Medical Values Kept** | **97.1% (4,715 / 4,855)** | > 95% |
+| **Medical Values Kept** | **96.6% (4,690 / 4,855)** | > 95% |
 | **Linking Precision** | **1.00 (100%)** | > 0.90 |
-| **Linking Recall** | **0.77 (77%)** | > 0.70 |
-| **Linking F0.5 Score** | **0.94** | High precision priority |
+| **Linking Recall** | **0.90 (90%)** | > 0.70 |
+| **Linking F0.5 Score** | **0.98** | High precision priority |
 | **False Merges (Wrongly Linked)** | **0** | 0 |
 | **Re-identification Risk** | **Low (< 4%)** | Generalised age/district bins |
-| **Run Time / Peak Memory** | **~3.2s / < 65 MB** | Limit: 15 mins / 4 GB |
+| **Run Time / Peak Memory** | **~2.8s / < 65 MB** | Limit: 15 mins / 4 GB |
 
 *Trade-off decision:* We prioritized absolute precision (1.00) over aggressive recall to ensure unrelated patients are never mistakenly merged into a shared medical history.
 

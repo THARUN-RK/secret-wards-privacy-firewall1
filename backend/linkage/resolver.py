@@ -143,8 +143,25 @@ class IdentityResolver:
             if not evidence["name"] and (first_name or last_name):
                 evidence["name"] = normalize_text(f"{first_name} {last_name}".strip())
 
+        # Extract strong IDs from record_id / filename if present
+        if record_id:
+            fname_phone = re.search(r"(?<!\d)[6-9]\d{9}(?!\d)", record_id)
+            if fname_phone:
+                evidence["strong_ids"].add(f"phone:{fname_phone.group(0)}")
+            for m_mrn in MRN_PATTERN.finditer(record_id):
+                matched = m_mrn.group(0)
+                if len(re.findall(r"\d", matched)) >= 3:
+                    evidence["strong_ids"].add(f"hosp_id:{normalize_text(matched)}")
+
         # 2. Extract from unstructured text content
         if text:
+            # Check note header pattern e.g. "Asha, W/o Kamal,"
+            m_rel = re.search(r"(?m)^([A-Z][a-z]+),\s*(?:W|S|D|C)/o\s+([A-Za-z\s]+?),", text)
+            if m_rel:
+                if not evidence["name"]:
+                    evidence["name"] = normalize_text(m_rel.group(1))
+                if not evidence["relative"]:
+                    evidence["relative"] = normalize_text(m_rel.group(2))
             # Phones
             for m in PHONE_PATTERN.finditer(text):
                 p_digits = re.sub(r"\D", "", m.group(0))
@@ -196,9 +213,9 @@ class IdentityResolver:
         ev = self.extract_evidence(record_id, text, structured_fields)
         self.record_evidence[record_id] = ev
 
-        # Multi-patient document guard: if document has multiple distinct hosp_ids, do NOT index strong IDs
+        # Multi-patient document guard: if document has multiple distinct hosp_ids (>2 or index file), do NOT index strong IDs
         hosp_ids = [s for s in ev["strong_ids"] if s.startswith("hosp_id:")]
-        if len(hosp_ids) > 1:
+        if len(hosp_ids) > 2 or "index" in record_id.lower():
             return
 
         # Index strong IDs
@@ -210,6 +227,10 @@ class IdentityResolver:
         if name and len(name) > 3:
             if ev["relative"] and len(ev["relative"]) > 3:
                 self.composite_index[f"name_rel:{name}|{ev['relative']}"].add(record_id)
+                pt_first = name.split()[0]
+                rel_first = ev["relative"].split()[0]
+                if len(pt_first) >= 4 and len(rel_first) >= 4:
+                    self.composite_index[f"first_first:{pt_first}|{rel_first}"].add(record_id)
             if ev["dob"]:
                 self.composite_index[f"name_dob:{name}|{ev['dob']}"].add(record_id)
 
@@ -248,7 +269,7 @@ class IdentityResolver:
 
         # If file has multiple hospital IDs (e.g. index files), do not assign patient
         hosp_ids = [s for s in ev["strong_ids"] if s.startswith("hosp_id:")]
-        if len(hosp_ids) > 1:
+        if len(hosp_ids) > 2 or "index" in record_id.lower():
             return None
 
         root = self.ds.find(record_id)
