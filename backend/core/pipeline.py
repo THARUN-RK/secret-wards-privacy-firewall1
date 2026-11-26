@@ -339,7 +339,7 @@ class RakshaPipeline:
 
                     is_doc = (
                         not isinstance(data, dict)
-                        or data.get("resourceType") == "Bundle"
+                        or bool(data.get("resourceType"))
                         or not any(
                             isinstance(v, list) and v and all(isinstance(x, dict) for x in v)
                             for v in data.values()
@@ -518,7 +518,7 @@ class RakshaPipeline:
                     data = item["data"]
                     is_doc = (
                         not isinstance(data, dict)
-                        or data.get("resourceType") == "Bundle"
+                        or bool(data.get("resourceType"))
                         or not any(
                             isinstance(v, list) and v and all(isinstance(x, dict) for x in v)
                             for v in data.values()

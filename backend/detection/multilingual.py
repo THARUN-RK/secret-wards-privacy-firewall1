@@ -16,23 +16,28 @@ from typing import Any
 from backend.detection.gazetteer import (
     CLINICAL_COMPLAINTS,
     DOCTOR_PREFIXES,
+    DOSAGE_FREQUENCY_TERMS,
     PRESERVED_DISTRICTS,
+    PROSE_NON_NAME_WORDS,
 )
 from backend.detection.patterns import (
     AADHAAR_MASKED_PATTERN,
     AADHAAR_PATTERN,
     ABHA_ADDRESS_PATTERN,
     ABHA_NUMBER_PATTERN,
+    DOCTOR_ENTITY_PATTERN,
     EMAIL_PATTERN,
     HOUSE_PREFIX_PATTERN,
     INSURANCE_ID_PATTERN,
     MRN_PATTERN,
     PAN_PATTERN,
     PATIENT_PREFIX_PATTERN,
+    PROSE_PATIENT_NAME_PATTERN,
     NOTE_FOR_PATTERN,
     PHONE_PATTERN,
     PIN_PATTERN,
     RELATIVE_PREFIX_PATTERN,
+    SUBJECT_VERB_PERSON_PATTERN,
     VILLAGE_PREFIX_PATTERN,
     is_valid_verhoeff,
 )
@@ -46,8 +51,9 @@ from backend.utils.text import (
     process_base64_chunks,
 )
 
-# Devanagari digit translation table
+# Devanagari and Kannada digit translation tables (1:1 character length preserved)
 DEVA_DIGIT_MAP = str.maketrans("०१२३४५६७८९", "0123456789")
+KANNADA_DIGIT_MAP = str.maketrans("೦೧೨೩೪೫೬೭೮೯", "0123456789")
 
 # Column classifications for CSV/TSV and structured JSON objects
 COLUMN_CATEGORIES = {
@@ -55,20 +61,22 @@ COLUMN_CATEGORIES = {
         "patient_name", "patient", "pt_name", "name", "full_name", "patient_full_name",
         "first_name", "last_name", "firstname", "lastname", "first", "last",
         "local", "naam", "नाम", "मरीज का नाम", "मरीज", "रोगी का नाम", "रोगी",
-        "nam", "patientname"
+        "nam", "patientname", "ಹೆಸರು", "ರೋಗಿಯ ಹೆಸರು"
     },
     "RELATIVE_NAME": {
         "relative_name", "father_name", "husband_name", "guardian", "care_of",
         "c_o", "relation_name", "relative", "attendant", "pita/pati ka naam",
-        "pita/pati", "पिता का नाम", "पति का नाम", "guardian_name", "relativename"
+        "pita/pati", "पिता का नाम", "पति का नाम", "guardian_name", "relativename",
+        "ತಂದೆಯ ಹೆಸರು", "ಪತಿಯ ಹೆಸರು"
     },
     "PHONE": {
         "phone", "mobile", "contact", "phone_number", "mobile_no", "contact_no",
-        "mobile no", "callback", "मोबाइल", "फोन", "cell", "phoneno"
+        "mobile no", "callback", "मोबाइल", "फोन", "cell", "phoneno",
+        "ಮೊಬೈಲ್", "ದೂರವಾಣಿ"
     },
     "AADHAAR": {
         "aadhaar", "aadhar", "uid", "aadhaar_no", "aadhar_number", "aadhaar no",
-        "aadhar_no", "आधार", "national_id"
+        "aadhar_no", "आधार", "national_id", "ಆಧಾರ್"
     },
     "ABHA": {
         "abha", "abha_number", "health_id", "abha_id", "abha_address", "abha no"
@@ -87,7 +95,7 @@ COLUMN_CATEGORIES = {
     },
     "VILLAGE": {
         "village", "address_village", "gram", "gaon", "mohalla", "गाँव", "ग्राम", "मोहल्ला",
-        "village/mohalla"
+        "village/mohalla", "ಗ್ರಾಮ", "ಹಳ್ಳಿ"
     },
     "HOUSE": {
         "house", "house_no", "h_no", "flat", "street", "मकान", "address_line_1",
@@ -102,11 +110,11 @@ COLUMN_CATEGORIES = {
     },
     "AGE": {
         "age", "age_sex", "age/sex", "age_yrs", "age_years", "age_in_years",
-        "umar", "उम्र", "आयु"
+        "umar", "उम्र", "आयु", "ವಯಸ್ಸು"
     },
     "DOB": {
         "dob", "date_of_birth", "birth_date", "janm tithi", "जन्म तिथि",
-        "dob (mm/dd/yyyy)", "birthdate"
+        "dob (mm/dd/yyyy)", "birthdate", "ಜನ್ಮ ದಿನಾಂಕ"
     },
     "CLINICAL_DATE": {
         "registered (mm/dd/yyyy)", "reg date", "registration date", "registration_date",
@@ -325,12 +333,428 @@ NAME_POSTPOSITION_VITALS_RE = re.compile(
 )
 
 
+CLINICAL_DATE_RE = re.compile(
+    r"(?i)((?:Date\s+of\s+(?:Admission|Discharge|Visit|Follow[\-\s]*up)|(?:Admission|Discharge|Visit|Follow[\-\s]*up|Lab|Sample|Test)\s+Date|Admitted\s+on|Discharged\s+on|Visited\s+on|Date|भर्ती\s+की\s+तारीख|छुट्टी\s+की\s+तारीख)\s*[:=\-]\s*)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
+)
+AGE_HEADER_RE = re.compile(
+    r"(?i)((?:Age(?:/Sex)?|आयु|उम्र|ವಯಸ್ಸು)\s*[:=\-]\s*)(\d{1,3})(\s*(?:Yrs|yrs|Years|years|वर्ष|ವರ್ಷ)?(?:\s*/\s*[MFmf]| पुरुष| महिला)?)"
+)
+AGE_PHRASE_RE = re.compile(
+    r"(?i)\b(\d{1,3})([ \t]*[-\s]?(?:year|yr)s?[ \t]*[-\s]?old)\b"
+)
+AGED_RE = re.compile(r"(?i)\b(aged[ \t]+)(\d{1,3})\b")
+
+_INDIC_DOCTOR_STOP_TOKENS = {
+    "ने", "को", "के", "का", "की", "से", "में", "पर", "और", "द्वारा",
+    "ने", "देखा", "किया", "परामर्श", "ಜ್ವರ", "ಪರೀಕ್ಷಿಸಿದರು", "ನೋಡಿದರು",
+    "ಅವರು", "ಗೆ", "ಮತ್ತು",
+}
+
+
+def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any]]:
+    """Shared candidate entity detector across English, Hindi (Devanagari), Hinglish, and Kannada.
+
+    Used by both the Live Scanner API and batch processing pipeline.
+    """
+    if not text:
+        return []
+
+    norm = text.translate(DEVA_DIGIT_MAP).translate(KANNADA_DIGIT_MAP)
+    entities: list[dict[str, Any]] = []
+
+    def _add(start: int, end: int, raw_type: str, rule: str, priority: int, **meta: Any):
+        snippet = norm[start:end]
+        if not snippet or not snippet.strip():
+            return
+        # Trim outer whitespace cleanly so start/end align to exact token span
+        ltrim = len(snippet) - len(snippet.lstrip(" \t"))
+        rtrim = len(snippet) - len(snippet.rstrip(" \t"))
+        s = start + ltrim
+        e = end - rtrim
+        if s >= e:
+            return
+        entities.append({
+            "text": norm[s:e],
+            "start": s,
+            "end": e,
+            "raw_type": raw_type,
+            "rule": rule,
+            "priority": priority,
+            "meta": dict(meta),
+        })
+
+    # 1. Direct identifiers
+    for m in PHONE_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "PHONE", "PHONE", 100)
+
+    for m in ABHA_NUMBER_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "ABHA_NUMBER", "ABHA_NUMBER", 102)
+    for m in ABHA_ADDRESS_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "ABHA_NUMBER", "ABHA_ADDRESS", 102)
+
+    for m in AADHAAR_MASKED_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "AADHAAR_MASKED", "AADHAAR_MASKED", 101)
+
+    for m in AADHAAR_PATTERN.finditer(norm):
+        pre = norm[max(0, m.start() - 25):m.start()].lower()
+        _add(m.start(), m.end(), "AADHAAR", "AADHAAR", 101, pre_context=pre)
+
+    for m in PAN_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "PAN", "PAN", 100)
+
+    for m in INSURANCE_ID_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "INSURANCE_ID", "INSURANCE_ID", 100)
+
+    for m in EMAIL_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "EMAIL", "EMAIL", 100)
+
+    for m in MRN_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "MRN", "MRN", 100)
+
+    # 2. Explicit clinician spans (evaluated policy-wise and locked against name over-redaction)
+    for m in DOCTOR_ENTITY_PATTERN.finditer(norm):
+        s, e = m.start(), m.end()
+        span_txt = norm[s:e]
+        toks = span_txt.split()
+        while len(toks) > 1:
+            last_low = toks[-1].strip(".,;").lower()
+            prefix_only = len(toks) == 2 and toks[0].strip(".").lower() in ("dr", "doctor", "डॉ", "डॉक्टर", "ಡಾ", "ಡಾಕ್ಟರ್")
+            if prefix_only:
+                break
+            if last_low in _INDIC_DOCTOR_STOP_TOKENS or last_low in CLINICAL_COMPLAINTS or last_low in PROSE_NON_NAME_WORDS:
+                e = s + len(" ".join(toks[:-1]))
+                toks.pop()
+            else:
+                break
+        _add(s, e, "DOCTOR_NAME", "DOCTOR_ENTITY", 95)
+
+    # 3. Delimited discharge summary & structured lines
+    for m in DOB_LINE_PATTERN.finditer(norm):
+        _add(m.end(1), m.end(0), "DOB", "DOB_LINE", 90)
+
+    for m in ADDRESS_LINE_PATTERN.finditer(norm):
+        _add(m.start(2), m.end(2), "ADDRESS", "ADDRESS_LINE", 88, count_detection=False)
+
+    for m in ATTENDANT_LINE_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "RELATIVE_NAME", "ATTENDANT_LINE", 85)
+
+    for m in LANDMARK_EN_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "LANDMARK", "LANDMARK_EN", 82)
+
+    for m in LANDMARK_HI_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "LANDMARK", "LANDMARK_HI", 82)
+
+    for m in WARD_LOCALITY_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "LOCALITY", "WARD_LOCALITY", 82)
+
+    for m in MOHALLA_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "LOCALITY", "MOHALLA", 82)
+
+    # 4. Multilingual narrative & role-context markers
+    for m in NOTE_HEADER_REL_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "NOTE_HEADER_PT", 78)
+        _add(m.start(3), m.end(3), "RELATIVE_NAME", "NOTE_HEADER_REL", 78)
+
+    for m in ATTENDANT_POSSESSIVE_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "ATTENDANT_POSSESSIVE", 77)
+
+    for m in HONORIFIC_SUFFIX_RE.finditer(norm):
+        _add(m.start(0), m.end(0), "PATIENT_NAME", "HONORIFIC_SUFFIX", 76, cand=m.group(1).strip())
+
+    for m in WHATSAPP_SENDER_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "RELATIVE_NAME", "WHATSAPP_SENDER", 76)
+
+    for m in CALL_BY_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "CALL_BY", 75)
+
+    for m in VISITOR_LOG_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "RELATIVE_NAME", "VISITOR_LOG", 76)
+
+    for m in HINGLISH_KCO.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "HINGLISH_KCO", 76)
+
+    for m in HINDI_COMPLAINT_REPEAT.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "HINDI_COMPLAINT", 75)
+
+    for m in HINDI_NAME_PREFIX.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "HINDI_NAME_PREFIX", 75)
+
+    for m in HINDI_VILLAGE_PREFIX.finditer(norm):
+        _add(m.start(1), m.end(1), "VILLAGE", "HINDI_VILLAGE_PREFIX", 74)
+
+    for m in RELATIVE_PREFIX_PATTERN.finditer(norm):
+        pfx = norm[m.start(0):m.start(1)]
+        _add(m.start(1), m.end(1), "RELATIVE_OR_COMPLAINT", "RELATIVE_PREFIX", 79, prefix=pfx)
+
+    for m in PATIENT_PREFIX_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "PATIENT_PREFIX", 74)
+
+    for m in NOTE_FOR_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "NOTE_FOR", 73)
+
+    for m in PROSE_PATIENT_NAME_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "PROSE_PATIENT_NAME", 72)
+
+    for m in VILLAGE_PREFIX_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "VILLAGE", "VILLAGE_PREFIX", 72)
+
+    for m in HOUSE_PREFIX_PATTERN.finditer(norm):
+        _add(m.start(1), m.end(1), "HOUSE", "HOUSE_PREFIX", 72)
+
+    for m in HINGLISH_INFORMAL_NAME_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "HINGLISH_INFORMAL", 70)
+
+    for m in NAME_POSTPOSITION_VITALS_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "PATIENT_NAME", "POSTPOSITION_VITALS", 70)
+
+    for m in SUBJECT_VERB_PERSON_PATTERN.finditer(norm):
+        after = norm[m.end(1):m.end(1) + 40]
+        before = norm[max(0, m.start(1) - 16):m.start(1)]
+        _add(m.start(1), m.end(1), "SUBJECT_CANDIDATE", "SUBJECT_VERB_PERSON", 58, after=after, before=before)
+
+    # 5. Dates, PINs, and ages
+    for m in PIN_PATTERN.finditer(norm):
+        _add(m.start(), m.end(), "PIN", "PIN", 60)
+
+    for m in CLINICAL_DATE_RE.finditer(norm):
+        _add(m.start(2), m.end(2), "CLINICAL_DATE", "CLINICAL_DATE", 65)
+
+    for m in AGE_HEADER_RE.finditer(norm):
+        _add(m.start(2), m.end(2), "AGE", "AGE_HEADER", 66)
+
+    for m in AGE_PHRASE_RE.finditer(norm):
+        _add(m.start(1), m.end(1), "AGE", "AGE_PHRASE", 64)
+
+    for m in AGED_RE.finditer(norm):
+        _add(m.start(2), m.end(2), "AGE", "AGED", 64)
+
+    return entities
+
+
+def classify_entity_context(
+    text: str,
+    entity: dict[str, Any],
+    policy: dict | None = None,
+) -> dict[str, Any]:
+    """Classify contextual role and action (preserve, redact, generalize, shift) for a candidate span."""
+    pol = policy or {}
+    norm = text.translate(DEVA_DIGIT_MAP).translate(KANNADA_DIGIT_MAP)
+    ent = dict(entity)
+    raw_txt = str(ent.get("text", "")).strip()
+    rule = str(ent.get("rule", ""))
+    raw_type = str(ent.get("raw_type", ""))
+    meta = dict(ent.get("meta") or {})
+
+    if "start" not in ent or "end" not in ent:
+        idx = norm.find(raw_txt)
+        ent["start"] = max(0, idx)
+        ent["end"] = ent["start"] + len(raw_txt) if idx >= 0 else 0
+
+    start = int(ent["start"])
+    end = int(ent["end"])
+    cand = raw_txt.strip(" \t.,;")
+    cand_low = cand.lower()
+    cand_words = [w.strip(".,;:()'\"") for w in cand.split() if w.strip(".,;:()'\"")]
+    cand_words_low = [w.lower() for w in cand_words]
+    pre_window = norm[max(0, start - 20):start]
+
+    preserve_doctors = bool(pol.get("preserve_doctors", True))
+
+    def _finish(
+        role: str,
+        entity_type: str,
+        action: str,
+        confidence: float,
+        needs_review: bool = False,
+        replacement_tag: str | None = None,
+    ) -> dict[str, Any]:
+        ent.update({
+            "role": role,
+            "entity_type": entity_type,
+            "action": action,
+            "confidence": round(confidence, 2),
+            "needs_review": needs_review,
+            "replacement_tag": replacement_tag,
+        })
+        return ent
+
+    # Explicit clinician role check
+    if rule == "DOCTOR_ENTITY" or is_doctor_name(cand) or any(pre_window.lower().rstrip().endswith(p.strip()) for p in DOCTOR_PREFIXES):
+        action = "preserve" if preserve_doctors else "redact"
+        return _finish("DOCTOR", "DOCTOR_NAME", action, 0.96, False, "[DOCTOR_NAME]")
+
+    # Direct identifiers
+    if rule in ("PHONE", "AADHAAR_MASKED", "ABHA_NUMBER", "ABHA_ADDRESS", "PAN", "INSURANCE_ID", "EMAIL", "MRN"):
+        return _finish("DIRECT_ID", raw_type, "redact", 0.99, False, f"[{raw_type}]")
+
+    if rule == "AADHAAR":
+        digits = re.sub(r"\D", "", raw_txt)
+        is_grouped = len(raw_txt) > 12
+        pre = meta.get("pre_context", pre_window.lower())
+        has_ctx = any(k in pre for k in ("aadhaar", "aadhar", "uid", "आधार", "ಆಧಾರ್"))
+        if is_valid_verhoeff(digits) or is_grouped or has_ctx:
+            return _finish("DIRECT_ID", "AADHAAR", "redact", 0.98, False, "[AADHAAR]")
+        return _finish("CLINICAL", "NUMERIC_CODE", "preserve", 0.90, False, None)
+
+    if rule == "DOB_LINE":
+        return _finish("DOB", "DOB", "redact", 0.96, False, "[DOB]")
+
+    if rule == "ADDRESS_LINE":
+        return _finish("LOCATION", "ADDRESS", "redact", 0.92, False, "[ADDRESS]")
+
+    if rule in ("LANDMARK_EN", "LANDMARK_HI"):
+        return _finish("LOCATION", "LANDMARK", "redact", 0.93, False, "[LANDMARK]")
+
+    if rule in ("WARD_LOCALITY", "MOHALLA"):
+        return _finish("LOCATION", "LOCALITY", "redact", 0.92, False, "[LOCALITY]")
+
+    if rule in ("HINDI_VILLAGE_PREFIX", "VILLAGE_PREFIX"):
+        if is_preserved_district(cand):
+            return _finish("DISTRICT", "DISTRICT", "preserve", 0.95, False, None)
+        return _finish("LOCATION", "VILLAGE", "redact", 0.92, False, "[VILLAGE]")
+
+    if rule == "HOUSE_PREFIX":
+        return _finish("LOCATION", "HOUSE", "redact", 0.93, False, "[HOUSE]")
+
+    if rule == "PIN":
+        return _finish("LOCATION", "PIN", "generalize", 0.94, False, None)
+
+    if rule == "CLINICAL_DATE":
+        return _finish("CLINICAL_DATE", "CLINICAL_DATE", "shift", 0.95, False, None)
+
+    if rule in ("AGE_HEADER", "AGE_PHRASE", "AGED"):
+        try:
+            age_n = int(raw_txt)
+        except ValueError:
+            age_n = 999
+        if age_n > 125:
+            return _finish("CLINICAL", "NUMERIC_CODE", "preserve", 0.95, False, None)
+        return _finish("AGE", "AGE", "generalize", 0.95, False, None)
+
+    # Disambiguate relative prefixes vs "C/O <complaint>"
+    if rule == "RELATIVE_PREFIX":
+        if not cand or is_clinical_complaint(cand) or any(
+            w in CLINICAL_COMPLAINTS or w in PROSE_NON_NAME_WORDS or w in DOSAGE_FREQUENCY_TERMS
+            for w in cand_words_low
+        ):
+            return _finish("COMPLAINT", "CLINICAL_COMPLAINT", "preserve", 0.95, False, None)
+        return _finish("RELATIVE", "RELATIVE_NAME", "redact", 0.93, False, "[RELATIVE_NAME]")
+
+    if rule in ("ATTENDANT_LINE", "NOTE_HEADER_REL", "WHATSAPP_SENDER", "VISITOR_LOG"):
+        if is_clinical_complaint(cand):
+            return _finish("COMPLAINT", "CLINICAL_COMPLAINT", "preserve", 0.90, False, None)
+        return _finish("RELATIVE", "RELATIVE_NAME", "redact", 0.93, False, "[RELATIVE_NAME]")
+
+    # Patient & prose subject NLP disambiguation
+    name_to_check = meta.get("cand", cand)
+    n_words = [w.strip(".,;:()'\"") for w in name_to_check.split() if w.strip(".,;:()'\"")]
+    n_low = name_to_check.lower()
+    if (
+        not n_words
+        or is_clinical_complaint(name_to_check)
+        or any(w.lower() in CLINICAL_COMPLAINTS or w.lower() in PROSE_NON_NAME_WORDS or w.lower() in DOSAGE_FREQUENCY_TERMS for w in n_words)
+        or n_low in ("review", "tablet", "tab", "inj")
+    ):
+        return _finish("CLINICAL", "CLINICAL_TERM", "preserve", 0.94, False, None)
+
+    if rule == "SUBJECT_VERB_PERSON":
+        # Standalone single-token sentence subject is flagged as needing review and conservatively suppressed
+        needs_rev = len(n_words) == 1
+        conf = 0.78 if needs_rev else 0.90
+        return _finish("PATIENT", "PATIENT_NAME", "redact", conf, needs_rev, "[PATIENT_NAME]")
+
+    if rule in ("PROSE_PATIENT_NAME", "PATIENT_PREFIX", "NOTE_FOR", "CALL_BY", "HONORIFIC_SUFFIX",
+                "ATTENDANT_POSSESSIVE", "NOTE_HEADER_PT", "HINGLISH_KCO", "HINGLISH_INFORMAL",
+                "POSTPOSITION_VITALS", "HINDI_COMPLAINT", "HINDI_NAME_PREFIX"):
+        return _finish("PATIENT", "PATIENT_NAME", "redact", 0.92, False, "[PATIENT_NAME]")
+
+    return _finish("AMBIGUOUS", "UNKNOWN", "preserve", 0.50, True, None)
+
+
+def sanitize_text(
+    text: str,
+    detections: list[dict[str, Any]],
+    patient_pseudonym: str | None = None,
+    date_shift_days: int = 0,
+    policy: dict | None = None,
+) -> tuple[str, dict[str, int]]:
+    """Apply classified span actions (preserve, redact, generalize, shift) cleanly to text."""
+    if not text:
+        return "", {}
+
+    norm = text.translate(DEVA_DIGIT_MAP).translate(KANNADA_DIGIT_MAP)
+    pol = policy or {}
+    band_w = int(pol.get("age_band_years", 5))
+    pin_prefix = int(pol.get("pin_prefix_digits", 3))
+
+    # Resolve overlapping spans deterministically: highest priority, longest span, earliest offset
+    ordered = sorted(
+        detections,
+        key=lambda d: (-int(d.get("priority", 0)), -(int(d["end"]) - int(d["start"])), int(d["start"])),
+    )
+    selected: list[dict[str, Any]] = []
+    occupied: list[tuple[int, int]] = []
+    for d in ordered:
+        s, e = int(d["start"]), int(d["end"])
+        if s >= e:
+            continue
+        if any(s < oe and os_ < e for os_, oe in occupied):
+            continue
+        occupied.append((s, e))
+        selected.append(d)
+
+    # Apply replacements back-to-front in chronological tracking for accurate counts
+    selected.sort(key=lambda d: int(d["start"]))
+    counts: dict[str, int] = {}
+    out_parts: list[str] = []
+    cursor = 0
+
+    for d in selected:
+        s, e = int(d["start"]), int(d["end"])
+        action = d.get("action", "preserve")
+        etype = d.get("entity_type", "")
+        meta = d.get("meta") or {}
+
+        out_parts.append(norm[cursor:s])
+        span_text = norm[s:e]
+
+        if action == "preserve":
+            out_parts.append(span_text)
+        elif action == "shift":
+            if date_shift_days:
+                out_parts.append(shift_date_by_days(span_text, date_shift_days))
+            else:
+                out_parts.append(span_text)
+        elif action == "generalize":
+            if etype == "AGE":
+                counts["AGE"] = counts.get("AGE", 0) + 1
+                out_parts.append(generalize_age(int(span_text), band_w))
+            elif etype == "PIN":
+                counts["PIN"] = counts.get("PIN", 0) + 1
+                out_parts.append(mask_pin_code(span_text, prefix_len=pin_prefix))
+            else:
+                out_parts.append(span_text)
+        else:  # redact or flag_review
+            if meta.get("count_detection", True):
+                counts[etype] = counts.get(etype, 0) + 1
+            if etype == "PATIENT_NAME":
+                out_parts.append(patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]")
+            else:
+                out_parts.append(d.get("replacement_tag") or f"[{etype}]")
+
+        cursor = e
+
+    out_parts.append(norm[cursor:])
+    return "".join(out_parts), counts
+
+
 class DetectionEngine:
     """Modular engine to detect, count, and redact healthcare PII."""
 
     def __init__(self, policy: dict | None = None):
         self.policy = policy or {}
         self.entity_counts: dict[str, int] = {}
+        self.last_detections: list[dict[str, Any]] = []
 
     def _record_detection(self, entity_type: str, count: int = 1):
         self.entity_counts[entity_type] = self.entity_counts.get(entity_type, 0) + count
@@ -344,12 +768,11 @@ class DetectionEngine:
     ) -> str:
         """Sanitize free text notes, discharge summaries, and narrative sections."""
         if not text:
+            self.last_detections = []
             return ""
 
-        # Normalize Devanagari numerals for phone/identifier detection
-        text = text.translate(DEVA_DIGIT_MAP)
-
-        # Process embedded base64 blocks recursively (with size & depth guards)
+        # Normalize Devanagari & Kannada numerals and handle embedded base64 recursively
+        text = text.translate(DEVA_DIGIT_MAP).translate(KANNADA_DIGIT_MAP)
         text = process_base64_chunks(
             text,
             lambda s: self.clean_text_content(
@@ -358,313 +781,19 @@ class DetectionEngine:
             _depth=_b64_depth,
         )
 
-        # 1. Direct identifiers
-        text, n = PHONE_PATTERN.subn("[PHONE]", text)
-        if n:
-            self._record_detection("PHONE", n)
-
-        def repl_aadhaar(m: re.Match) -> str:
-            raw_tok = m.group(0)
-            digits = re.sub(r"\D", "", raw_tok)
-            is_grouped = len(raw_tok) > 12
-            pre = text[max(0, m.start() - 25):m.start()].lower()
-            has_ctx = any(k in pre for k in ("aadhaar", "aadhar", "uid", "आधार"))
-            if is_valid_verhoeff(digits) or is_grouped or has_ctx:
-                self._record_detection("AADHAAR", 1)
-                return "[AADHAAR]"
-            return raw_tok
-
-        text = AADHAAR_PATTERN.sub(repl_aadhaar, text)
-
-        text, n = AADHAAR_MASKED_PATTERN.subn("[AADHAAR_MASKED]", text)
-        if n:
-            self._record_detection("AADHAAR_MASKED", n)
-
-        text, n = ABHA_NUMBER_PATTERN.subn("[ABHA_NUMBER]", text)
-        if n:
-            self._record_detection("ABHA_NUMBER", n)
-        text, n = ABHA_ADDRESS_PATTERN.subn("[ABHA_NUMBER]", text)
-        if n:
-            self._record_detection("ABHA_NUMBER", n)
-
-        text, n = PAN_PATTERN.subn("[PAN]", text)
-        if n:
-            self._record_detection("PAN", n)
-
-        text, n = INSURANCE_ID_PATTERN.subn("[INSURANCE_ID]", text)
-        if n:
-            self._record_detection("INSURANCE_ID", n)
-
-        text, n = EMAIL_PATTERN.subn("[EMAIL]", text)
-        if n:
-            self._record_detection("EMAIL", n)
-
-        text, n = MRN_PATTERN.subn("[MRN]", text)
-        if n:
-            self._record_detection("MRN", n)
-
-        # 1b. DOB lines in discharge summaries: "DOB: 12/04/1977"
-        text, n = DOB_LINE_PATTERN.subn(lambda m: f"{m.group(1)}[DOB]", text)
-        if n:
-            self._record_detection("DOB", n)
-
-        # 1c. Address line in discharge summaries
-        text = ADDRESS_LINE_PATTERN.sub(lambda m: f"{m.group(1)}[ADDRESS]", text)
-
-        # 1d. Attendant lines: "Attendant: Naresh Chauhan, Mob. ..."
-        def repl_attendant(m: re.Match) -> str:
-            self._record_detection("RELATIVE_NAME", 1)
-            rest = m.group(2) if m.group(2) else ""
-            return f"{m.group(0)[:m.start(1)-m.start(0)]}[RELATIVE_NAME]{rest}"
-        text = ATTENDANT_LINE_PATTERN.sub(repl_attendant, text)
-
-        # 1e. Landmark patterns (English and Hindi)
-        text, n = LANDMARK_EN_PATTERN.subn("[LANDMARK]", text)
-        if n:
-            self._record_detection("LANDMARK", n)
-        text, n = LANDMARK_HI_PATTERN.subn("[LANDMARK]", text)
-        if n:
-            self._record_detection("LANDMARK", n)
-
-        # 1f. Locality: "Ward NN" pattern
-        text, n = WARD_LOCALITY_PATTERN.subn("[LOCALITY]", text)
-        if n:
-            self._record_detection("LOCALITY", n)
-
-        # 1g. Mohalla locality
-        text, n = MOHALLA_PATTERN.subn("[LOCALITY]", text)
-        if n:
-            self._record_detection("LOCALITY", n)
-
-        # 2. Contextual Narrative Patterns
-        # e.g. "Asha, W/o Kamal, discharged"
-        def repl_note_header(m: re.Match) -> str:
-            rel_marker = m.group(2).strip()
-            self._record_detection("PATIENT_NAME", 1)
-            self._record_detection("RELATIVE_NAME", 1)
-            repl_pt = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return f"{repl_pt}, {rel_marker} [RELATIVE_NAME],"
-
-        text = NOTE_HEADER_REL_RE.sub(repl_note_header, text)
-
-        # e.g. "Asha's attendant" -> "[PATIENT_NAME]'s attendant"
-        def repl_possessive(m: re.Match) -> str:
-            self._record_detection("PATIENT_NAME", 1)
-            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return f"{repl}'s attendant"
-
-        text = ATTENDANT_POSSESSIVE_RE.sub(repl_possessive, text)
-
-        # e.g. "Asha ji", "Reena behenji", "Shahid sahab"
-        def repl_honorific(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if not is_doctor_name(cand):
-                self._record_detection("PATIENT_NAME", 1)
-                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-                return repl
-            return m.group(0)
-
-        text = HONORIFIC_SUFFIX_RE.sub(repl_honorific, text)
-
-        # WhatsApp sender: [30/05/26, 9:32 pm] Kamal Bhaiya: <...>
-        def repl_whatsapp(m: re.Match) -> str:
-            full = m.group(0)
-            sender = m.group(1).strip()
-            if not is_doctor_name(sender):
-                self._record_detection("RELATIVE_NAME", 1)
-                return full.replace(sender, "[RELATIVE_NAME]")
-            return full
-
-        text = WHATSAPP_SENDER_RE.sub(repl_whatsapp, text)
-
-        # "called by Kaveri Nambiar", "witnessed by Tsering Wangmo"
-        def repl_call_by(m: re.Match) -> str:
-            full = m.group(0)
-            cand = m.group(1).strip()
-            if not is_doctor_name(cand) and not is_clinical_complaint(cand):
-                self._record_detection("PATIENT_NAME", 1)
-                return full.replace(cand, "[PATIENT_NAME]")
-            return full
-
-        text = CALL_BY_RE.sub(repl_call_by, text)
-
-        # "18:40 - Zorawar Qadri (attendant, bed 12)"
-        def repl_visitor(m: re.Match) -> str:
-            full = m.group(0)
-            cand = m.group(1).strip()
-            if not is_doctor_name(cand):
-                self._record_detection("RELATIVE_NAME", 1)
-                return full.replace(cand, "[RELATIVE_NAME]")
-            return full
-
-        text = VISITOR_LOG_RE.sub(repl_visitor, text)
-
-        # Hinglish K/C/O
-        def repl_kco(m: re.Match) -> str:
-            self._record_detection("PATIENT_NAME", 1)
-            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            matched = m.group(0)
-            name_part = m.group(1)
-            return matched.replace(name_part, repl)
-
-        text = HINGLISH_KCO.sub(repl_kco, text)
-
-        # Hindi OPD Prescriptions
-        def repl_hindi_complaint(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if not is_doctor_name(cand):
-                self._record_detection("PATIENT_NAME", 1)
-                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-                return f"{repl} को {m.group(2)}"
-            return m.group(0)
-
-        text = HINDI_COMPLAINT_REPEAT.sub(repl_hindi_complaint, text)
-
-        def repl_hindi_name(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if not is_doctor_name(cand):
-                self._record_detection("PATIENT_NAME", 1)
-                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-                return f"नाम: {repl}"
-            return m.group(0)
-
-        text = HINDI_NAME_PREFIX.sub(repl_hindi_name, text)
-
-        def repl_hindi_village(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if not is_preserved_district(cand):
-                self._record_detection("VILLAGE", 1)
-                return "ग्राम: [VILLAGE]"
-            return m.group(0)
-
-        text = HINDI_VILLAGE_PREFIX.sub(repl_hindi_village, text)
-
-        # Contextual prefix redaction
-        def replace_patient_prefix(m: re.Match) -> str:
-            full = m.group(0)
-            candidate = m.group(1).strip()
-            if is_doctor_name(candidate) or is_clinical_complaint(candidate):
-                return full
-            self._record_detection("PATIENT_NAME", 1)
-            replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            prefix = full[: m.start(1) - m.start(0)]
-            return f"{prefix}{replacement}"
-
-        text = PATIENT_PREFIX_PATTERN.sub(replace_patient_prefix, text)
-
-        def replace_note_for(m: re.Match) -> str:
-            full = m.group(0)
-            candidate = m.group(1).strip()
-            if is_doctor_name(candidate) or is_clinical_complaint(candidate):
-                return full
-            self._record_detection("PATIENT_NAME", 1)
-            replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return full.replace(candidate, replacement)
-
-        text = NOTE_FOR_PATTERN.sub(replace_note_for, text)
-
-        def replace_relative_prefix(m: re.Match) -> str:
-            full = m.group(0)
-            raw_cap = m.group(1)
-            candidate = raw_cap.strip()
-            if not candidate or is_clinical_complaint(candidate) or is_doctor_name(candidate):
-                return full
-            self._record_detection("RELATIVE_NAME", 1)
-            prefix = full[: m.start(1) - m.start(0)]
-            trailing_ws = raw_cap[len(raw_cap.rstrip(" \t")):]
-            return f"{prefix}[RELATIVE_NAME]{trailing_ws}"
-
-        text = RELATIVE_PREFIX_PATTERN.sub(replace_relative_prefix, text)
-
-        def replace_village_prefix(m: re.Match) -> str:
-            full = m.group(0)
-            candidate = m.group(1).strip()
-            if is_preserved_district(candidate):
-                return full
-            self._record_detection("VILLAGE", 1)
-            prefix = full[: m.start(1) - m.start(0)]
-            return f"{prefix}[VILLAGE]"
-
-        text = VILLAGE_PREFIX_PATTERN.sub(replace_village_prefix, text)
-
-        def replace_house_prefix(m: re.Match) -> str:
-            full = m.group(0)
-            self._record_detection("HOUSE", 1)
-            prefix = full[: m.start(1) - m.start(0)]
-            return f"{prefix}[HOUSE]"
-
-        text = HOUSE_PREFIX_PATTERN.sub(replace_house_prefix, text)
-
-        pin_prefix = int(self.policy.get("pin_prefix_digits", 3))
-        def replace_pin(m: re.Match) -> str:
-            val = m.group(0)
-            self._record_detection("PIN", 1)
-            return mask_pin_code(val, prefix_len=pin_prefix)
-
-        text = PIN_PATTERN.sub(replace_pin, text)
-
-        # Hinglish informal name references: "Brijesh babu", "Zainab amma", etc.
-        def repl_hinglish_informal(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if is_doctor_name(cand) or is_clinical_complaint(cand):
-                return m.group(0)
-            self._record_detection("PATIENT_NAME", 1)
-            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return repl + " " + m.group(2)
-        text = HINGLISH_INFORMAL_NAME_RE.sub(repl_hinglish_informal, text)
-
-        # Name followed by postposition and vitals: "Dinesh ka BP", "Anita ka BP"
-        def repl_postposition_vitals(m: re.Match) -> str:
-            cand = m.group(1).strip()
-            if is_doctor_name(cand) or is_clinical_complaint(cand) or cand.lower() in ("patient", "review", "tablet", "tab", "inj"):
-                return m.group(0)
-            self._record_detection("PATIENT_NAME", 1)
-            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return m.group(0).replace(cand, repl)
-        text = NAME_POSTPOSITION_VITALS_RE.sub(repl_postposition_vitals, text)
-
-        # Shift clinical dates deterministically if date_shift_days is set
-        if date_shift_days:
-            clinical_date_re = re.compile(
-                r"(?i)((?:Date\s+of\s+(?:Admission|Discharge|Visit|Follow[\-\s]*up)|(?:Admission|Discharge|Visit|Follow[\-\s]*up|Lab|Sample|Test)\s+Date|Admitted\s+on|Discharged\s+on|Visited\s+on|Date|भर्ती\s+की\s+तारीख|छुट्टी\s+की\s+तारीख)\s*[:=\-]\s*)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
-            )
-            text = clinical_date_re.sub(
-                lambda m: f"{m.group(1)}{shift_date_by_days(m.group(2), date_shift_days)}",
-                text,
-            )
-
-        # Generalize explicit age values in clinical headers and narrative phrasing (90+ topcode)
-        band_w = int(self.policy.get("age_band_years", 5))
-        age_header_re = re.compile(
-            r"(?i)((?:Age(?:/Sex)?|आयु|उम्र)\s*[:=\-]\s*)(\d{1,3})(\s*(?:Yrs|yrs|Years|years|वर्ष)?(?:\s*/\s*[MFmf]| पुरुष| महिला)?)"
+        raw_entities = detect_entities(text, policy=self.policy)
+        classified = [classify_entity_context(text, ent, policy=self.policy) for ent in raw_entities]
+        sanitized, counts = sanitize_text(
+            text,
+            classified,
+            patient_pseudonym=patient_pseudonym,
+            date_shift_days=date_shift_days,
+            policy=self.policy,
         )
-        def repl_age_header(m: re.Match) -> str:
-            age_n = int(m.group(2))
-            self._record_detection("AGE", 1)
-            return f"{m.group(1)}{generalize_age(age_n, band_w)}{m.group(3)}"
-        text = age_header_re.sub(repl_age_header, text)
-
-        age_phrase_re = re.compile(
-            r"(?i)\b(\d{1,3})([ \t]*[-\s]?(?:year|yr)s?[ \t]*[-\s]?old)\b"
-        )
-        def repl_age_phrase(m: re.Match) -> str:
-            age_n = int(m.group(1))
-            if age_n > 125:
-                return m.group(0)
-            self._record_detection("AGE", 1)
-            return f"{generalize_age(age_n, band_w)}{m.group(2)}"
-        text = age_phrase_re.sub(repl_age_phrase, text)
-
-        aged_re = re.compile(r"(?i)\b(aged[ \t]+)(\d{1,3})\b")
-        def repl_aged(m: re.Match) -> str:
-            age_n = int(m.group(2))
-            if age_n > 125:
-                return m.group(0)
-            self._record_detection("AGE", 1)
-            return f"{m.group(1)}{generalize_age(age_n, band_w)}"
-        text = aged_re.sub(repl_aged, text)
-
-        return text
+        for etype, cnt in counts.items():
+            self._record_detection(etype, cnt)
+        self.last_detections = classified
+        return sanitized
 
     def _sanitize_attachment_payload(
         self,

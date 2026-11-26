@@ -356,12 +356,25 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/detect":
             text = str(req_data.get("text", ""))
-            eng = DetectionEngine(policy=load_policy_dict())
+            policy = load_policy_dict()
+            eng = DetectionEngine(policy=policy)
             sanitized = eng.clean_text_content(text)
             self._send_json({
                 "sanitized": sanitized,
                 "detections": eng.entity_counts,
                 "total_detections": sum(eng.entity_counts.values()),
+                "entities": [
+                    {
+                        "role": d.get("role"),
+                        "entity_type": d.get("entity_type"),
+                        "action": d.get("action"),
+                        "confidence": d.get("confidence"),
+                        "needs_review": d.get("needs_review"),
+                        "start": d.get("start"),
+                        "end": d.get("end"),
+                    }
+                    for d in eng.last_detections
+                ],
             })
 
         elif path == "/api/process":

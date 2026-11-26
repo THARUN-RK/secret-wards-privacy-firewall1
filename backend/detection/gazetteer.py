@@ -16,7 +16,7 @@ PRESERVED_DISTRICTS = {
 
 # Doctor indicators
 DOCTOR_PREFIXES = (
-    "dr.", "dr ", "doctor ", "dr", "डॉ.", "डॉ ", "डॉक्टर "
+    "dr.", "dr ", "doctor ", "dr", "डॉ.", "डॉ ", "डॉक्टर ", "ಡಾ.", "ಡಾ ", "ಡಾಕ್ಟರ್ "
 )
 
 # Common clinical complaints, diagnoses, and drug names to protect from redaction
@@ -26,14 +26,48 @@ CLINICAL_COMPLAINTS = {
     "swelling", "edema", "rash", "itching", "injury", "burn", "trauma",
     "chest pain", "abdominal pain", "pain abdomen", "loose stools", "backache",
     "body pain", "asha worker", "health worker", "anm worker", "staff nurse", "ward boy",
-    "parkinson", "parkinson's disease", "levodopa", "carbidopa", "metformin",
-    "amlodipine", "salbutamol", "pantoprazole", "paracetamol", "dolo", "aspirin",
+    "parkinson", "parkinson's", "parkinsons", "parkinson's disease", "levodopa", "carbidopa",
+    "metformin", "amlodipine", "salbutamol", "pantoprazole", "paracetamol", "dolo", "aspirin",
     "ramipril", "atorvastatin", "azithromycin", "ceftriaxone", "doxycycline",
     "glimepiride", "insulin", "levothyroxine", "ferrous sulfate", "ferrous sulphate",
     "telmisartan", "dengue", "diabetes", "hypertension", "asthma", "anemia",
     "anaemia", "gastritis", "tuberculosis", "hypothyroidism", "typhoid",
+    "migraine", "fracture", "infection", "sepsis", "pneumonia", "shortness of breath",
+    "dizziness", "hyperlipidemia", "hypoxia",
     "बुखार", "दर्द", "खांसी", "उल्टी", "दस्त", "चक्कर", "पेट दर्द", "कमजोरी",
-    "सांस लेने में तकलीफ", "सूजन", "खुजली", "घबराहट"
+    "सांस लेने में तकलीफ", "सूजन", "खुजली", "घबराहट",
+    "ಜ್ವರ", "ಕೆಮ್ಮು", "ನೋವು", "ತಲೆನೋವು", "ವಾಂತಿ", "ಮಧುಮೇಹ", "ರಕ್ತದೊತ್ತಡ"
+}
+
+# Classical NLP token-role sets for disambiguating prose subjects vs clinical nouns
+PROSE_PATIENT_VERBS = {
+    "has", "had", "have", "reported", "reports", "complained", "complains",
+    "presented", "presents", "developed", "develops", "denied", "denies",
+    "tested", "visited", "came", "admitted", "discharged", "feels", "felt",
+    "suffered", "suffers", "undergoing", "experiencing",
+}
+
+PROSE_NON_NAME_WORDS = {
+    "patient", "pt", "the", "a", "an", "this", "that", "these", "those",
+    "he", "she", "they", "we", "you", "it", "history", "hx", "complaint",
+    "complaints", "symptom", "symptoms", "clinical", "diagnosis", "medication",
+    "medications", "medicine", "medicines", "drug", "drugs", "prescribed",
+    "continue", "tablet", "tablets", "capsule", "injection", "syrup",
+    "vitals", "lab", "labs", "report", "reports", "note", "notes", "opd",
+    "ipd", "review", "follow", "date", "age", "aged", "sex", "gender",
+    "doctor", "consultant", "physician", "attendant", "relative", "guardian",
+    "hospital", "clinic", "summary", "discharge", "admission", "warning",
+    "signs", "maintain", "monitor", "severe", "mild", "acute", "chronic",
+    "stable", "normal", "positive", "negative", "id", "no", "record", "case",
+    "blood", "serum", "plasma", "urine", "sputum", "stool", "platelet",
+    "platelets", "hemoglobin", "glucose", "sugar", "creatinine", "bilirubin",
+    "xray", "x-ray", "ecg", "ekg", "mri", "ultrasound", "culture", "biopsy",
+    "oxygen", "spo2", "bp", "hba1c", "pulse", "temperature", "pressure",
+    "chest", "abdomen", "head", "heart", "lung", "liver", "kidney", "throat",
+    "morning", "evening", "night", "today", "yesterday", "tomorrow", "follow-up",
+    "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
 }
 
 # Medication and clinical frequency/dosage keywords to protect

@@ -99,7 +99,19 @@ INSURANCE_ID_PATTERN = re.compile(
 
 # Contextual patterns for free text notes
 PATIENT_PREFIX_PATTERN = re.compile(
-    r"(?i)(?<!:)\b(?:patient(?:[ \t]*name)?|pt\.?(?:[ \t]*name)?|referral(?:[ \t]*for)?|name|मरीज(?:[ \t]*का[ \t]*नाम)?|रोगी(?:[ \t]*का[ \t]*नाम)?)[ \t]*(?:[:=][ \t]*|-[ \t]+(?=[A-Za-z\u0900-\u097F]))((?:(?![ \t]{2,}|\b(?:age|sex|reg|uhid|ipd|mob|phone|date|dob|आयु|उम्र)\b)[^\n,;|/()\t])+)"
+    r"(?i)(?<!:)\b(?:patient(?:[ \t]*name)?|pt\.?(?:[ \t]*name)?|referral(?:[ \t]*for)?|name|मरीज(?:[ \t]*का[ \t]*नाम)?|रोगी(?:[ \t]*का[ \t]*नाम)?|ರೋಗಿ(?:ಯ)?(?:[ \t]*ಹೆಸರು)?|ಹೆಸರು)[ \t]*(?:[:=][ \t]*|-[ \t]+(?=[A-Za-z\u0900-\u097F\u0C80-\u0CFF]))((?:(?![ \t]{2,}|\b(?:age|sex|reg|uhid|ipd|mob|phone|date|dob|आयु|उम्र|ವಯಸ್ಸು)\b|(?<=[a-z\u0900-\u097F\u0C80-\u0CFF])\.(?=[ \t]|$))[^\n,;|/()\t])+)"
+)
+
+PROSE_PATIENT_NAME_PATTERN = re.compile(
+    r"(?<!:)\b(?:[Pp]atient|[Pp]t\.?)[ \t]+((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,}){0,3})(?=[ \t]+(?:is|was|had|has|have|reported|reports|complained|complains|presented|presents|admitted|discharged|developed|denied|tested|visited|feels|felt|suffers|suffered|c/o|k/c/o|aged?|with|for)\b|[ \t]*[,;.()\n]|$)"
+)
+
+SUBJECT_VERB_PERSON_PATTERN = re.compile(
+    r"(?:^|[.\n;!?][ \t]*)((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,}){0,2})(?=[ \t]+(?:reported|reports|complained|complains|presented|presents|developed|develops|denied|denies|visited|feels|felt|suffered|suffers|has[ \t]+(?:fever|pain|cough|cold|diabetes|parkinson|hypertension|asthma|headache|vomiting|nausea|dengue|anemia|anaemia|typhoid)|had[ \t]+(?:fever|pain|cough|diabetes|parkinson)|was[ \t]+admitted|was[ \t]+discharged|is[ \t]+diagnosed|is[ \t]+experiencing)\b)"
+)
+
+DOCTOR_ENTITY_PATTERN = re.compile(
+    r"(?:(?<!\w)(?:Dr\.?|Doctor)[ \t]+[A-Z](?:\.|[A-Za-z\-]+)(?:[ \t]+[A-Z](?:\.|[A-Za-z\-]+)){0,2}|(?:डॉ\.?|डॉक्टर|ಡಾ\.?|ಡಾಕ್ಟರ್)[ \t]*[^\s\n,;|/()]{2,}(?:[ \t]+[^\s\n,;|/()]{2,}){0,2})"
 )
 
 NOTE_FOR_PATTERN = re.compile(
@@ -107,15 +119,15 @@ NOTE_FOR_PATTERN = re.compile(
 )
 
 RELATIVE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?<![Kk]/)(?:\b(?:guardian|attendant|caregiver|father|husband)(?:'s)?(?:[ \t]*name)?[ \t]*[:=\-][ \t]*(?:[csdw]/o[ \t]*[:=\-]?[ \t]*)?|(?:माता|पिता|पति)(?:[ \t]*का[ \t]*नाम)?[ \t]*[:=\-]?[ \t]*|\b(?:[swd]/o|c/o|पुत्र|पुत्री)[ \t]*[:=\-]?[ \t]*)((?:(?![ \t]{2,}|[ \t]+\b(?:mob|phone|age|bed|ne|ka|ki|ke|ko|se|is|are|reviewed|complaining)\b)[^\n,;|/()\t])+)"
+    r"(?i)(?<![Kk]/)(?:\b(?:guardian|attendant|caregiver|father|husband|mother)(?:'s)?(?:[ \t]*name)?[ \t]*[:=\-][ \t]*(?:[csdw]/o[ \t]*[:=\-]?[ \t]*)?|(?:माता|पिता|पति|ತಂದೆ|ಪತಿ|ತಾಯಿ|ಪೋಷಕರು)(?:[ \t]*(?:का[ \t]*नाम|ಯ[ \t]*ಹೆಸರು))?[ \t]*[:=\-]?[ \t]*|\b(?:[swd]/o|c/o|पुत्र|पुत्री|ಮಗ|ಮಗಳು)[ \t]*[:=\-]?[ \t]*)((?:(?![ \t]{2,}|[ \t]+\b(?:mob|phone|age|bed|ne|ka|ki|ke|ko|se|is|are|was|has|for|with|and|reported|reviewed|complaining|[csdw]/o)\b|(?<=[a-z\u0900-\u097F\u0C80-\u0CFF])\.(?=[ \t]|$))[^\n,;|/()\t])+)"
 )
 
 VILLAGE_PREFIX_PATTERN = re.compile(
-    r"(?i)\b(?:village|vill\.?|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला)(?=[ \t]*[:=\-]|[ \t]+[A-Za-z\u0900-\u097F])[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
+    r"(?i)\b(?:village|vill\.?|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला|ಗ್ರಾಮ|ಹಳ್ಳಿ)(?=[ \t]*[:=\-]|[ \t]+[A-Za-z\u0900-\u097F\u0C80-\u0CFF])[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
 )
 
 HOUSE_PREFIX_PATTERN = re.compile(
-    r"(?i)\b(?:house|flat|h\.no|h[ \t]*no|makan|मकान)(?:[ \t]*(?:no\.?|number|नं\.?))?(?=[ \t]*[:=\-]|[ \t]+\d)[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
+    r"(?i)\b(?:house|flat|h\.no|h[ \t]*no|makan|मकान|ಮನೆ)(?:[ \t]*(?:no\.?|number|नं\.?|ಸಂ\.?|ಸಂಖ್ಯೆ))?(?=[ \t]*[:=\-]|[ \t]+\d)[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
 )
 
 # Date formats (DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD, DD-MM-YYYY, etc.)
