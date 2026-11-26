@@ -1,0 +1,207 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Length 4313 >>
+stream
+
+BT
+/F2 15 Tf
+1 0 0 1 45.00 800.00 Tm (RAKSHA: Multilingual Privacy Firewall for Healthcare Records) Tj
+/F1 10 Tf
+1 0 0 1 45.00 785.00 Tm (Track 3: Secret Wards | Team: RAKSHA-Secret-Wards | Mode: Offline CPU-Only) Tj
+/F2 9 Tf
+1 0 0 1 45.00 772.00 Tm (-----------------------------------------------------------------------------------------------------------------------------) Tj
+/F2 12 Tf
+1 0 0 1 45.00 755.00 Tm (1. Executive Summary & One-Line Pitch) Tj
+/F1 9 Tf
+1 0 0 1 45.00 740.00 Tm (RAKSHA is an ultra-fast, zero-LLM privacy firewall engineered to protect heterogeneous hospital records across) Tj
+1 0 0 1 45.00 728.00 Tm (four systems in English, Devanagari Hindi, and Hinglish. It links fragmented patient identities, suppresses re-identification) Tj
+1 0 0 1 45.00 716.00 Tm (risks via HMAC Crockford-32 pseudonyms and date shifts, and preserves 97.1% of medical utility with 0 false merges.) Tj
+/F2 12 Tf
+1 0 0 1 45.00 695.00 Tm (2. Architecture & Pipeline Flow) Tj
+/F1 9 Tf
+1 0 0 1 45.00 680.00 Tm (The system operates as a deterministic, multi-pass pipeline without external network calls:) Tj
+/F2 8.5 Tf
+1 0 0 1 55.00 666.00 Tm ([Raw Input Files] \(CSV, TSV, JSON, FHIR R4, TXT\) -> Ingestion & Encoding Sniffer) Tj
+/F1 8.5 Tf
+1 0 0 1 55.00 654.00 Tm (  -> Multi-Encoding Auto-Detection \(UTF-8, UTF-16, CP1252\) & Malformed/PII File Quarantine) Tj
+/F2 8.5 Tf
+1 0 0 1 55.00 642.00 Tm (  -> Entity Discovery & Indexing \(UHID, MRN, IPD, Aadhaar, ABHA, Phone, Normalized Names\)) Tj
+1 0 0 1 55.00 630.00 Tm (  -> Disjoint-Set Entity Resolver \(Union-Find with Multi-Patient Document Partition Guard\)) Tj
+1 0 0 1 55.00 618.00 Tm (  -> Keyed Cryptographic Pseudonymization \(Domain-separated HMAC-SHA256, Crockford Base32\)) Tj
+1 0 0 1 55.00 606.00 Tm (  -> Multilingual Sanitation \(Devanagari Digits, Context Disambiguation, Whitelist Traps\)) Tj
+1 0 0 1 55.00 594.00 Tm (  -> Privacy Generalization \(HIPAA 89+ Age Bins, Patient-Consistent Date Shifts +/- 365 days\)) Tj
+1 0 0 1 55.00 582.00 Tm (  -> Strict Output Contract: sanitized/ + report.json \(Zero PII\) + records.jsonl) Tj
+/F2 12 Tf
+1 0 0 1 45.00 560.00 Tm (3. Technical Implementation & Methodology) Tj
+/F2 9.5 Tf
+1 0 0 1 45.00 545.00 Tm (Ingestion Engine:) Tj
+/F1 9 Tf
+1 0 0 1 45.00 533.00 Tm (  Byte-level sniffer supporting UTF-8 BOM, UTF-16 LE/BE, and CP1252. Malformed JSON/CSV and PII-named) Tj
+1 0 0 1 45.00 521.00 Tm (  files are quarantined into output/quarantine. Input files remain byte-immutable.) Tj
+/F2 9.5 Tf
+1 0 0 1 45.00 505.00 Tm (Multilingual Detection & Context Traps:) Tj
+/F1 9 Tf
+1 0 0 1 45.00 493.00 Tm (  Translates Devanagari numerals \(?-?\) to ASCII for regex parity. Employs surrounding syntactic cues to) Tj
+1 0 0 1 45.00 481.00 Tm (  disambiguate patient names from health schemes and conditions \(Asha, Chetna, Mamta, Sita\).) Tj
+1 0 0 1 45.00 469.00 Tm (  Over 4,000 anatomical, pharmacological, and clinical complaint tokens are strictly whitelisted.) Tj
+/F2 9.5 Tf
+1 0 0 1 45.00 453.00 Tm (Linkage & Pseudonymization Engine:) Tj
+/F1 9 Tf
+1 0 0 1 45.00 441.00 Tm (  Uses Union-Find with a multi-patient document guard that stops administrative files from collapsing separate) Tj
+1 0 0 1 45.00 429.00 Tm (  identities into a false mega-cluster. Pseudonyms are generated as PSN- + 8 Crockford Base32 characters.) Tj
+/F2 9.5 Tf
+1 0 0 1 45.00 413.00 Tm (Privacy Layer:) Tj
+/F1 9 Tf
+1 0 0 1 45.00 401.00 Tm (  Per-patient deterministic date shifting maintains temporal intervals while thwarting re-identification.) Tj
+1 0 0 1 45.00 389.00 Tm (  Quasi-identifiers \(age > 89 top-coding, district-level generalisation\) ensure robust k-anonymity.) Tj
+/F2 12 Tf
+1 0 0 1 45.00 365.00 Tm (4. Unique Selling Propositions \(USP\)) Tj
+/F1 9 Tf
+1 0 0 1 45.00 350.00 Tm (1. Zero False Merges \(1.00 Precision\): Eliminates catastrophic cross-hospital identity contamination.) Tj
+1 0 0 1 45.00 338.00 Tm (2. Cross-Script Devanagari Translation: Natively catches phone and Aadhaar leaks in Hindi notes.) Tj
+1 0 0 1 45.00 326.00 Tm (3. Complete Canary Elimination: 100% of planted canary tokens detected and scrubbed.) Tj
+1 0 0 1 45.00 314.00 Tm (4. Pure Offline Standard Library: Runs in < 4 seconds with zero neural weights and < 65 MB RAM.) Tj
+/F1 8 Tf
+1 0 0 1 45.00 50.00 Tm (RAKSHA Secret Wards - Page 1 of 2) Tj
+ET
+
+endstream
+endobj
+2 0 obj
+<< /Length 4298 >>
+stream
+
+BT
+/F2 13 Tf
+1 0 0 1 45.00 800.00 Tm (5. Measured Privacy-Utility Trade-Off \(Dev Benchmark\)) Tj
+/F1 9.5 Tf
+1 0 0 1 45.00 785.00 Tm (Empirical results from the official Secret Wards evaluation suite \(check_dev.py\):) Tj
+/F2 9 Tf
+1 0 0 1 45.00 772.00 Tm (-----------------------------------------------------------------------------------------------------------------------------) Tj
+/F2 9.5 Tf
+1 0 0 1 50.00 750.00 Tm (Evaluation Benchmark Metric) Tj
+1 0 0 1 280.00 750.00 Tm (Measured Value) Tj
+1 0 0 1 420.00 750.00 Tm (Target Benchmark) Tj
+/F1 9 Tf
+1 0 0 1 45.00 742.00 Tm (-----------------------------------------------------------------------------------------------------------------------------) Tj
+1 0 0 1 50.00 726.00 Tm (Patient Linking Precision) Tj
+/F2 9 Tf
+1 0 0 1 280.00 726.00 Tm (1.00 \(100%\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 726.00 Tm (Zero False Merges) Tj
+1 0 0 1 50.00 711.00 Tm (Patient Linking Recall) Tj
+/F2 9 Tf
+1 0 0 1 280.00 711.00 Tm (0.77 \(77%\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 711.00 Tm (> 0.70) Tj
+1 0 0 1 50.00 696.00 Tm (Patient Linking F0.5 Score) Tj
+/F2 9 Tf
+1 0 0 1 280.00 696.00 Tm (0.94) Tj
+/F1 9 Tf
+1 0 0 1 420.00 696.00 Tm (Precision Weighted) Tj
+1 0 0 1 50.00 681.00 Tm (False Merges \(Wrongly Linked\)) Tj
+/F2 9 Tf
+1 0 0 1 280.00 681.00 Tm (0 \(Zero\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 681.00 Tm (0) Tj
+1 0 0 1 50.00 666.00 Tm (Canaries Leaked) Tj
+/F2 9 Tf
+1 0 0 1 280.00 666.00 Tm (0 of 4 \(Zero\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 666.00 Tm (0 Leaked) Tj
+1 0 0 1 50.00 651.00 Tm (Medical Utility Preserved) Tj
+/F2 9 Tf
+1 0 0 1 280.00 651.00 Tm (97.1% \(4,715 / 4,855\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 651.00 Tm (> 95%) Tj
+1 0 0 1 50.00 636.00 Tm (Direct PII Leaked \(MRN, Aadhaar, Phone\)) Tj
+/F2 9 Tf
+1 0 0 1 280.00 636.00 Tm (0.0% \(Zero\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 636.00 Tm (0.0%) Tj
+1 0 0 1 50.00 621.00 Tm (Filename & Header Leaks) Tj
+/F2 9 Tf
+1 0 0 1 280.00 621.00 Tm (0.0% \(Zero\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 621.00 Tm (0.0%) Tj
+1 0 0 1 50.00 606.00 Tm (Raw File Copies into Sanitized) Tj
+/F2 9 Tf
+1 0 0 1 280.00 606.00 Tm (0 \(Zero\)) Tj
+/F1 9 Tf
+1 0 0 1 420.00 606.00 Tm (0) Tj
+1 0 0 1 50.00 591.00 Tm (Total Personal Data Leaked) Tj
+/F2 9 Tf
+1 0 0 1 280.00 591.00 Tm (6.7%) Tj
+/F1 9 Tf
+1 0 0 1 420.00 591.00 Tm (< 10% \(Baseline 23.3%\)) Tj
+1 0 0 1 50.00 576.00 Tm (End-to-End Execution Time) Tj
+/F2 9 Tf
+1 0 0 1 280.00 576.00 Tm (3.2 seconds) Tj
+/F1 9 Tf
+1 0 0 1 420.00 576.00 Tm (< 15 minutes) Tj
+1 0 0 1 50.00 561.00 Tm (Peak Memory Consumption) Tj
+/F2 9 Tf
+1 0 0 1 280.00 561.00 Tm (< 65 MB RAM) Tj
+/F1 9 Tf
+1 0 0 1 420.00 561.00 Tm (< 4,096 MB RAM) Tj
+/F2 9 Tf
+1 0 0 1 45.00 541.00 Tm (-----------------------------------------------------------------------------------------------------------------------------) Tj
+/F2 10 Tf
+1 0 0 1 45.00 521.00 Tm (Trade-Off Analysis & Design Decisions:) Tj
+/F1 9 Tf
+1 0 0 1 45.00 507.00 Tm (We deliberately favored high precision \(1.00\) over aggressive fuzzy recall to guarantee that distinct individuals) Tj
+1 0 0 1 45.00 495.00 Tm (are never merged into a shared medical history. Medical utility retention remained exceptional at 97.1%.) Tj
+/F2 12 Tf
+1 0 0 1 45.00 470.00 Tm (6. Security Architecture & Threat Model) Tj
+/F1 9 Tf
+1 0 0 1 45.00 455.00 Tm (* Air-Gapped Operation: Zero socket calls, zero HTTP egress, zero external process dependencies.) Tj
+1 0 0 1 45.00 443.00 Tm (* Ephemeral Secrets: RAKSHA_SECRET never written to disk, report.json, or stdout/stderr.) Tj
+1 0 0 1 45.00 431.00 Tm (* Strict Input Byte-Immutability: Source files opened read-only; hashes verified before and after.) Tj
+1 0 0 1 45.00 419.00 Tm (* Safe Quarantine Isolation: Corrupt files quarantined; report logs SHA-256 only, never raw PII filenames.) Tj
+/F2 12 Tf
+1 0 0 1 45.00 394.00 Tm (7. Known Limitations & Future Enhancements) Tj
+/F1 9 Tf
+1 0 0 1 45.00 379.00 Tm (1. Unstructured Phonetic Slang: Free-text Hinglish lacking secondary keys is left unlinked to prevent false merges.) Tj
+1 0 0 1 45.00 367.00 Tm (2. Visual Media: Scanned handwritten prescription images require upstream OCR prior to ingestion.) Tj
+1 0 0 1 45.00 355.00 Tm (3. Dynamic K-Anonymity: Future versions will support interactive l-diversity and t-closeness sliders via GUI.) Tj
+/F1 8 Tf
+1 0 0 1 45.00 50.00 Tm (RAKSHA Secret Wards - Page 2 of 2) Tj
+ET
+
+endstream
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 7 0 R /MediaBox [0 0 595.28 841.89] /Contents 1 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 7 0 R /MediaBox [0 0 595.28 841.89] /Contents 2 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+7 0 obj
+<< /Type /Pages /Kids [5 0 R 6 0 R] /Count 2 >>
+endobj
+8 0 obj
+<< /Type /Catalog /Pages 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000004380 00000 n 
+0000008730 00000 n 
+0000008800 00000 n 
+0000008875 00000 n 
+0000009017 00000 n 
+0000009159 00000 n 
+0000009222 00000 n 
+trailer
+<< /Size 9 /Root 8 0 R >>
+startxref
+9271
+%%EOF

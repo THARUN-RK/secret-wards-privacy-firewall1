@@ -1,0 +1,7 @@
+[submission]
+name = "RAKSHA-Secret-Wards"
+setup = ""
+run = "python main.py --input {input} --output {output}"
+
+[submission.env]
+RAKSHAK_POLICY = "config/policy.yaml"

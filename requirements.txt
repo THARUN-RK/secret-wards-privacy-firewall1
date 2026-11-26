@@ -1,0 +1,4 @@
+# RAKSHA: Offline, CPU-only, zero-LLM architecture
+# The runtime processing engine uses Python standard library for deterministic, high-speed execution
+# Development and testing utilities:
+pytest>=8.0.0

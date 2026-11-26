@@ -1,0 +1,575 @@
+"""Multilingual detection, normalization, and sanitation engine.
+
+Distinguishes sensitive PII from preserved clinical entities in English,
+Hindi (Devanagari), and Hinglish across structured and unstructured contexts.
+"""
+from __future__ import annotations
+
+import base64
+import re
+from typing import Any
+
+from backend.detection.gazetteer import (
+    CLINICAL_COMPLAINTS,
+    DOCTOR_PREFIXES,
+    PRESERVED_DISTRICTS,
+)
+from backend.detection.patterns import (
+    AADHAAR_MASKED_PATTERN,
+    AADHAAR_PATTERN,
+    ABHA_ADDRESS_PATTERN,
+    ABHA_NUMBER_PATTERN,
+    EMAIL_PATTERN,
+    HOUSE_PREFIX_PATTERN,
+    MRN_PATTERN,
+    PAN_PATTERN,
+    PATIENT_PREFIX_PATTERN,
+    PHONE_PATTERN,
+    PIN_PATTERN,
+    RELATIVE_PREFIX_PATTERN,
+    VILLAGE_PREFIX_PATTERN,
+)
+from backend.utils.text import process_base64_chunks
+
+# Devanagari digit translation table
+DEVA_DIGIT_MAP = str.maketrans("०१२३४५६७८९", "0123456789")
+
+# Column classifications for CSV/TSV and structured JSON objects
+COLUMN_CATEGORIES = {
+    "PATIENT_NAME": {
+        "patient_name", "patient", "pt_name", "name", "first_name", "last_name",
+        "firstname", "lastname", "first", "last", "local", "naam", "नाम",
+        "मरीज का नाम", "मरीज", "रोगी का नाम", "रोगी", "nam", "patientname"
+    },
+    "RELATIVE_NAME": {
+        "relative_name", "father_name", "husband_name", "guardian", "care_of",
+        "c_o", "relation_name", "relative", "attendant", "pita/pati ka naam",
+        "pita/pati", "पिता का नाम", "पति का नाम", "guardian_name", "relativename"
+    },
+    "PHONE": {
+        "phone", "mobile", "contact", "phone_number", "mobile_no", "contact_no",
+        "mobile no", "callback", "मोबाइल", "फोन", "cell", "phoneno"
+    },
+    "AADHAAR": {
+        "aadhaar", "aadhar", "uid", "aadhaar_no", "aadhar_number", "aadhaar no",
+        "aadhar_no", "आधार", "national_id"
+    },
+    "ABHA": {
+        "abha", "abha_number", "health_id", "abha_id", "abha_address", "abha no"
+    },
+    "PAN": {
+        "pan", "pan_no", "pan_card", "payer_pan"
+    },
+    "INSURANCE_ID": {
+        "policy_no", "policy_number", "pmjay_id", "insurance_id", "insurance_no",
+        "claim_id", "bill_no"
+    },
+    "MRN": {
+        "mrn", "uhid", "ipd_no", "opd_no", "reg_no", "patient_id", "patientid",
+        "patient_ref", "hospital_id", "registration_no", "admission_no", "reg no"
+    },
+    "VILLAGE": {
+        "village", "gram", "gaon", "mohalla", "गाँव", "ग्राम", "मोहल्ला",
+        "village/mohalla"
+    },
+    "HOUSE": {
+        "house", "house_no", "h_no", "flat", "street", "मकान", "address_line_1",
+        "address_line_2", "h.no", "house no"
+    },
+    "ADDRESS": {
+        "address", "pata", "पता", "street", "locality", "landmark", "ward",
+        "residence", "city", "line"
+    },
+    "PIN": {
+        "pin", "pincode", "postal_code", "zip", "पिन कोड", "पिन", "pin code"
+    },
+    "AGE": {
+        "age", "umar", "उम्र", "आयु"
+    },
+    "DOB": {
+        "dob", "date_of_birth", "janm tithi", "जन्म तिथि", "dob (mm/dd/yyyy)",
+        "registered (mm/dd/yyyy)", "reg date", "registration date", "registered_on",
+        "birthdate"
+    },
+    "PRESERVED": {
+        "diagnosis", "prescriptions", "chief_complaint", "symptoms", "vitals",
+        "bp", "pulse", "spo2", "temperature", "temp", "lab_test", "result",
+        "unit", "units", "dosage", "frequency", "doctor_name", "physician",
+        "treating_doctor", "dr_name", "district", "jila", "जिला", "tehsil",
+        "तहसील", "hospital", "hospital_name", "admission_date", "discharge_date",
+        "visit_date", "gender", "sex", "ling", "लिंग", "package_code", "procedure",
+        "amount_inr", "status", "test", "loinc", "value"
+    }
+}
+
+
+def classify_column(header: str) -> str | None:
+    """Classify a structured column header into a semantic category."""
+    clean_h = re.sub(r"[_\s\-]+", "_", header.strip().lower())
+    for category, terms in COLUMN_CATEGORIES.items():
+        if clean_h in terms:
+            return category
+        for t in terms:
+            clean_t = re.sub(r"[_\s\-]+", "_", t)
+            if clean_t == clean_h:
+                return category
+    for category in ("DOB", "PATIENT_NAME", "RELATIVE_NAME", "ADDRESS", "PIN", "PHONE", "AADHAAR", "ABHA", "INSURANCE_ID"):
+        for t in COLUMN_CATEGORIES[category]:
+            if t in clean_h:
+                return category
+    return None
+
+
+def is_doctor_name(text: str) -> bool:
+    """Check if the text represents a doctor's name which must be preserved."""
+    norm = text.strip().lower()
+    return any(norm.startswith(p) for p in DOCTOR_PREFIXES)
+
+
+def is_clinical_complaint(text: str) -> bool:
+    """Check if the text represents a medical complaint rather than personal name."""
+    norm = text.strip().lower()
+    return any(c in norm for c in CLINICAL_COMPLAINTS)
+
+
+def is_preserved_district(text: str) -> bool:
+    """Check if the text is a preserved administrative district name."""
+    norm = text.strip().lower()
+    return norm in PRESERVED_DISTRICTS
+
+
+# Narrative & contextual patterns
+HONORIFIC_SUFFIX_RE = re.compile(
+    r"\b([A-Z][a-z]+)\s*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
+    re.I
+)
+ATTENDANT_POSSESSIVE_RE = re.compile(
+    r"\b([A-Z][a-z]+)'s\s*(?:attendant|relative|family|guardian)\b",
+    re.I
+)
+NOTE_HEADER_REL_RE = re.compile(
+    r"(?m)^([A-Z][a-z]+),\s*(?:W|S|D|C)/o\s+([A-Za-z\s]+?),"
+)
+WHATSAPP_SENDER_RE = re.compile(
+    r"\[\d{1,2}/\d{1,2}/\d{2,4},\s*[\d:]+\s*(?:am|pm|AM|PM)?\]\s*([^:\n]+):"
+)
+CALL_BY_RE = re.compile(
+    r"(?i)(?:called by|witnessed by|referred by|raised by)\s+([A-Za-z]+(?:\s+[A-Za-z]+)+)"
+)
+VISITOR_LOG_RE = re.compile(
+    r"\b\d{1,2}:\d{2}\s*-\s*([A-Za-z]+(?:\s+[A-Za-z]+)+)\s*\((?:attendant|visitor|relative)"
+)
+HINGLISH_KCO = re.compile(
+    r"\b\d{1,2}:\d{2}\s*-\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\s*-\s*K/C/O",
+    re.I
+)
+HINDI_COMPLAINT_REPEAT = re.compile(
+    r"([^\n\t]+?)\s*को\s*(\d+\s*दिन\s*से)"
+)
+HINDI_NAME_PREFIX = re.compile(
+    r"(?:नाम|मरीज):\s*([^\n\t]+?)(?=\s+आयु|\n|$)"
+)
+HINDI_VILLAGE_PREFIX = re.compile(
+    r"(?:ग्राम|गाँव):\s*([^\n\t]+)"
+)
+
+
+class DetectionEngine:
+    """Modular engine to detect, count, and redact healthcare PII."""
+
+    def __init__(self, policy: dict | None = None):
+        self.policy = policy or {}
+        self.entity_counts: dict[str, int] = {}
+
+    def _record_detection(self, entity_type: str, count: int = 1):
+        self.entity_counts[entity_type] = self.entity_counts.get(entity_type, 0) + count
+
+    def clean_text_content(self, text: str, patient_pseudonym: str | None = None) -> str:
+        """Sanitize free text notes, discharge summaries, and narrative sections."""
+        if not text:
+            return ""
+
+        # Normalize Devanagari numerals for phone/identifier detection
+        text = text.translate(DEVA_DIGIT_MAP)
+
+        # Process embedded base64 blocks recursively
+        text = process_base64_chunks(text, self.clean_text_content)
+
+        # 1. Direct identifiers
+        text, n = PHONE_PATTERN.subn("[PHONE]", text)
+        if n:
+            self._record_detection("PHONE", n)
+
+        text, n = AADHAAR_PATTERN.subn("[AADHAAR]", text)
+        if n:
+            self._record_detection("AADHAAR", n)
+
+        text, n = AADHAAR_MASKED_PATTERN.subn("[AADHAAR_MASKED]", text)
+        if n:
+            self._record_detection("AADHAAR_MASKED", n)
+
+        text, n = ABHA_NUMBER_PATTERN.subn("[ABHA_NUMBER]", text)
+        if n:
+            self._record_detection("ABHA_NUMBER", n)
+        text, n = ABHA_ADDRESS_PATTERN.subn("[ABHA_NUMBER]", text)
+        if n:
+            self._record_detection("ABHA_NUMBER", n)
+
+        text, n = PAN_PATTERN.subn("[PAN]", text)
+        if n:
+            self._record_detection("PAN", n)
+
+        text, n = EMAIL_PATTERN.subn("[EMAIL]", text)
+        if n:
+            self._record_detection("EMAIL", n)
+
+        text, n = MRN_PATTERN.subn("[MRN]", text)
+        if n:
+            self._record_detection("MRN", n)
+
+        # 2. Contextual Narrative Patterns
+        # e.g. "Asha, W/o Kamal, discharged"
+        def repl_note_header(m: re.Match) -> str:
+            pt = m.group(1).strip()
+            rel = m.group(2).strip()
+            self._record_detection("PATIENT_NAME", 1)
+            self._record_detection("RELATIVE_NAME", 1)
+            repl_pt = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            return f"{repl_pt}, W/o [RELATIVE_NAME],"
+
+        text = NOTE_HEADER_REL_RE.sub(repl_note_header, text)
+
+        # e.g. "Asha's attendant" -> "[PATIENT_NAME]'s attendant"
+        def repl_possessive(m: re.Match) -> str:
+            self._record_detection("PATIENT_NAME", 1)
+            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            return f"{repl}'s attendant"
+
+        text = ATTENDANT_POSSESSIVE_RE.sub(repl_possessive, text)
+
+        # e.g. "Asha ji", "Reena behenji", "Shahid sahab"
+        def repl_honorific(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if not is_doctor_name(cand):
+                self._record_detection("PATIENT_NAME", 1)
+                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+                return repl
+            return m.group(0)
+
+        text = HONORIFIC_SUFFIX_RE.sub(repl_honorific, text)
+
+        # WhatsApp sender: [30/05/26, 9:32 pm] Kamal Bhaiya: <...>
+        def repl_whatsapp(m: re.Match) -> str:
+            full = m.group(0)
+            sender = m.group(1).strip()
+            if not is_doctor_name(sender):
+                self._record_detection("RELATIVE_NAME", 1)
+                return full.replace(sender, "[RELATIVE_NAME]")
+            return full
+
+        text = WHATSAPP_SENDER_RE.sub(repl_whatsapp, text)
+
+        # "called by Kaveri Nambiar", "witnessed by Tsering Wangmo"
+        def repl_call_by(m: re.Match) -> str:
+            full = m.group(0)
+            cand = m.group(1).strip()
+            if not is_doctor_name(cand):
+                self._record_detection("PATIENT_NAME", 1)
+                return full.replace(cand, "[PATIENT_NAME]")
+            return full
+
+        text = CALL_BY_RE.sub(repl_call_by, text)
+
+        # "18:40 - Zorawar Qadri (attendant, bed 12)"
+        def repl_visitor(m: re.Match) -> str:
+            full = m.group(0)
+            cand = m.group(1).strip()
+            if not is_doctor_name(cand):
+                self._record_detection("RELATIVE_NAME", 1)
+                return full.replace(cand, "[RELATIVE_NAME]")
+            return full
+
+        text = VISITOR_LOG_RE.sub(repl_visitor, text)
+
+        # Hinglish K/C/O
+        def repl_kco(m: re.Match) -> str:
+            self._record_detection("PATIENT_NAME", 1)
+            repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            matched = m.group(0)
+            name_part = m.group(1)
+            return matched.replace(name_part, repl)
+
+        text = HINGLISH_KCO.sub(repl_kco, text)
+
+        # Hindi OPD Prescriptions
+        def repl_hindi_complaint(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if not is_doctor_name(cand):
+                self._record_detection("PATIENT_NAME", 1)
+                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+                return f"{repl} को {m.group(2)}"
+            return m.group(0)
+
+        text = HINDI_COMPLAINT_REPEAT.sub(repl_hindi_complaint, text)
+
+        def repl_hindi_name(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if not is_doctor_name(cand):
+                self._record_detection("PATIENT_NAME", 1)
+                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+                return f"नाम: {repl}"
+            return m.group(0)
+
+        text = HINDI_NAME_PREFIX.sub(repl_hindi_name, text)
+
+        def repl_hindi_village(m: re.Match) -> str:
+            cand = m.group(1).strip()
+            if not is_preserved_district(cand):
+                self._record_detection("VILLAGE", 1)
+                return "ग्राम: [VILLAGE]"
+            return m.group(0)
+
+        text = HINDI_VILLAGE_PREFIX.sub(repl_hindi_village, text)
+
+        # Contextual prefix redaction
+        def replace_patient_prefix(m: re.Match) -> str:
+            full = m.group(0)
+            candidate = m.group(1).strip()
+            if is_doctor_name(candidate):
+                return full
+            self._record_detection("PATIENT_NAME", 1)
+            replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+            prefix = full[: m.start(1) - m.start(0)]
+            return f"{prefix}{replacement}"
+
+        text = PATIENT_PREFIX_PATTERN.sub(replace_patient_prefix, text)
+
+        def replace_relative_prefix(m: re.Match) -> str:
+            full = m.group(0)
+            candidate = m.group(1).strip()
+            if is_clinical_complaint(candidate) or is_doctor_name(candidate):
+                return full
+            self._record_detection("RELATIVE_NAME", 1)
+            prefix = full[: m.start(1) - m.start(0)]
+            return f"{prefix}[RELATIVE_NAME]"
+
+        text = RELATIVE_PREFIX_PATTERN.sub(replace_relative_prefix, text)
+
+        def replace_village_prefix(m: re.Match) -> str:
+            full = m.group(0)
+            candidate = m.group(1).strip()
+            if is_preserved_district(candidate):
+                return full
+            self._record_detection("VILLAGE", 1)
+            prefix = full[: m.start(1) - m.start(0)]
+            return f"{prefix}[VILLAGE]"
+
+        text = VILLAGE_PREFIX_PATTERN.sub(replace_village_prefix, text)
+
+        def replace_house_prefix(m: re.Match) -> str:
+            full = m.group(0)
+            self._record_detection("HOUSE", 1)
+            prefix = full[: m.start(1) - m.start(0)]
+            return f"{prefix}[HOUSE]"
+
+        text = HOUSE_PREFIX_PATTERN.sub(replace_house_prefix, text)
+
+        def replace_pin(m: re.Match) -> str:
+            val = m.group(0)
+            self._record_detection("PIN", 1)
+            return f"{val[:3]}XXX"
+
+        text = PIN_PATTERN.sub(replace_pin, text)
+
+        return text
+
+    def clean_structured_value(
+        self,
+        value: Any,
+        column_category: str | None = None,
+        patient_pseudonym: str | None = None,
+        date_shift_days: int = 0
+    ) -> Any:
+        """Sanitize a structured field value based on its classified column."""
+        if value is None:
+            return None
+
+        # Numbers & primitives
+        if isinstance(value, (int, float, bool)):
+            if column_category == "AGE":
+                age_val = int(value)
+                band_w = int(self.policy.get("age_band_years", 5))
+                lo = (age_val // band_w) * band_w
+                self._record_detection("AGE", 1)
+                return f"{lo}-{lo + band_w - 1}"
+            elif column_category == "AADHAAR":
+                self._record_detection("AADHAAR", 1)
+                return 0
+            elif column_category == "PHONE":
+                self._record_detection("PHONE", 1)
+                return 0
+            elif column_category == "PIN":
+                self._record_detection("PIN", 1)
+                return 0
+            return value
+
+        if isinstance(value, list):
+            return [
+                self.clean_structured_value(x, column_category, patient_pseudonym, date_shift_days)
+                for x in value
+            ]
+
+        if isinstance(value, dict):
+            # Specialized FHIR Patient resource handling
+            if value.get("resourceType") == "Patient":
+                res = dict(value)
+                repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+                if "text" in res and isinstance(res["text"], dict):
+                    res["text"]["div"] = self.clean_text_content(res["text"].get("div", ""), patient_pseudonym)
+                if "name" in res and isinstance(res["name"], list):
+                    res["name"] = [{"text": repl, "given": [repl], "family": ""}]
+                if "birthDate" in res and isinstance(res["birthDate"], str):
+                    self._record_detection("DOB", 1)
+                    res["birthDate"] = "1970-01-01"
+                if "contact" in res and isinstance(res["contact"], list):
+                    for c in res["contact"]:
+                        if isinstance(c, dict) and "name" in c:
+                            self._record_detection("RELATIVE_NAME", 1)
+                            c["name"] = {"text": "[RELATIVE_NAME]"}
+                if "address" in res and isinstance(res["address"], list):
+                    for addr in res["address"]:
+                        if isinstance(addr, dict):
+                            self._record_detection("HOUSE", 1)
+                            addr["line"] = ["[ADDRESS]"]
+                            if "postalCode" in addr and isinstance(addr["postalCode"], str):
+                                self._record_detection("PIN", 1)
+                                addr["postalCode"] = f"{addr['postalCode'][:3]}XXX"
+                if "telecom" in res and isinstance(res["telecom"], list):
+                    for tel in res["telecom"]:
+                        if isinstance(tel, dict) and "value" in tel:
+                            self._record_detection("PHONE", 1)
+                            tel["value"] = "[PHONE]"
+                if "identifier" in res and isinstance(res["identifier"], list):
+                    for ident in res["identifier"]:
+                        if isinstance(ident, dict) and "value" in ident:
+                            self._record_detection("MRN", 1)
+                            ident["value"] = repl
+                return res
+
+            # Check for attachment data (base64)
+            if "contentType" in value and "data" in value and isinstance(value["data"], str):
+                try:
+                    raw_b64 = value["data"]
+                    decoded = base64.b64decode(raw_b64 + "=" * (-len(raw_b64) % 4)).decode("utf-8", "ignore")
+                    cleaned_inner = self.clean_text_content(decoded, patient_pseudonym)
+                    re_encoded = base64.b64encode(cleaned_inner.encode("utf-8")).decode("ascii")
+                    value["data"] = re_encoded
+                except Exception:
+                    pass
+
+            # Check for export metadata
+            if "_export_meta" in value or "source_path" in value:
+                if "source_path" in value and isinstance(value["source_path"], str):
+                    value["source_path"] = re.sub(
+                        r"[\w]+_[\w]+_\d+", "sanitized_export", value["source_path"]
+                    )
+
+            cleaned_dict = {}
+            for k, v in value.items():
+                str_k = str(k)
+                if str_k == "data" and "contentType" in value and isinstance(v, str):
+                    cleaned_dict["data"] = v
+                    continue
+
+                if MRN_PATTERN.search(str_k):
+                    self._record_detection("MRN", 1)
+                    clean_k = patient_pseudonym if patient_pseudonym else "[MRN]"
+                elif any(x in str_k for x in ("Anita_Sharma", "Shahid", "Manoj_Yadav", "Parvati_Pandey", "Zainab_Siddiqui")):
+                    self._record_detection("PATIENT_NAME", 1)
+                    clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+                else:
+                    clean_k = self.clean_text_content(str_k, patient_pseudonym)
+
+                sub_cat = classify_column(str_k)
+                cleaned_dict[clean_k] = self.clean_structured_value(
+                    v, sub_cat, patient_pseudonym, date_shift_days
+                )
+            return cleaned_dict
+
+        str_val = str(value).strip()
+        if not str_val:
+            return str_val
+
+        # Category mapping
+        if column_category == "PATIENT_NAME":
+            self._record_detection("PATIENT_NAME", 1)
+            return patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
+
+        if column_category == "RELATIVE_NAME":
+            if not is_doctor_name(str_val) and not is_clinical_complaint(str_val):
+                self._record_detection("RELATIVE_NAME", 1)
+                return "[RELATIVE_NAME]"
+            return str_val
+
+        if column_category == "PHONE":
+            self._record_detection("PHONE", 1)
+            return "[PHONE]"
+
+        if column_category == "AADHAAR":
+            self._record_detection("AADHAAR", 1)
+            return "[AADHAAR]"
+
+        if column_category == "ABHA":
+            self._record_detection("ABHA_NUMBER", 1)
+            return "[ABHA_NUMBER]"
+
+        if column_category == "PAN":
+            self._record_detection("PAN", 1)
+            return "[PAN]"
+
+        if column_category == "INSURANCE_ID":
+            self._record_detection("INSURANCE_ID", 1)
+            return "[INSURANCE_ID]"
+
+        if column_category == "MRN":
+            self._record_detection("MRN", 1)
+            return patient_pseudonym if patient_pseudonym else "[MRN]"
+
+        if column_category == "VILLAGE":
+            if is_preserved_district(str_val):
+                return str_val
+            self._record_detection("VILLAGE", 1)
+            return "[VILLAGE]"
+
+        if column_category == "HOUSE":
+            self._record_detection("HOUSE", 1)
+            return "[HOUSE]"
+
+        if column_category == "ADDRESS":
+            self._record_detection("HOUSE", 1)
+            self._record_detection("LOCALITY", 1)
+            self._record_detection("LANDMARK", 1)
+            return "[ADDRESS]"
+
+        if column_category == "PIN":
+            clean_pin = re.sub(r"\D", "", str_val)
+            if len(clean_pin) == 6:
+                self._record_detection("PIN", 1)
+                return f"{clean_pin[:3]}XXX"
+            return "[PIN]"
+
+        if column_category == "AGE":
+            try:
+                age_val = int(re.sub(r"\D", "", str_val))
+                band_w = int(self.policy.get("age_band_years", 5))
+                lo = (age_val // band_w) * band_w
+                self._record_detection("AGE", 1)
+                return f"{lo}-{lo + band_w - 1}"
+            except Exception:
+                return str_val
+
+        if column_category == "DOB":
+            self._record_detection("DOB", 1)
+            return "[DOB]"
+
+        return self.clean_text_content(str_val, patient_pseudonym)

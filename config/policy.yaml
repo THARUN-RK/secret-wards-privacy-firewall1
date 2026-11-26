@@ -1,0 +1,57 @@
+# RAKSHA Privacy & Security Policy Configuration
+# Track 3: Secret Wards - Multilingual Privacy Firewall
+
+privacy:
+  # Age generalization window in years (e.g. 5-year bands: 40-44)
+  age_band_years: 5
+  
+  # Maximum deterministic date shift window in days (-180 to +180)
+  date_shift_max_days: 180
+  
+  # Geographic generalization level: district, state, or suppress
+  location_generalization: "district"
+  
+  # PIN code generalization: keep first N digits and mask remainder
+  pin_prefix_digits: 3
+  
+  # Direct identifier handling: pseudonymize, redact, or suppress
+  direct_identifiers: "redact"
+  
+  # Patient identity pseudonym format: PSN-{6-char Crockford base32}
+  pseudonym_prefix: "PSN"
+
+linkage:
+  # Minimum confidence score (0.0 - 1.0) required to link records
+  confidence_threshold: 0.85
+  
+  # Strict composite verification: require at least 2 independent clues if no strong UID
+  require_two_clues: true
+  
+  # Penalize transitive merges if cluster consistency check fails
+  strict_cluster_validation: true
+
+clinical_integrity:
+  # Strict preservation flags
+  preserve_doctors: true
+  preserve_medications: true
+  preserve_dosages: true
+  preserve_frequencies: true
+  preserve_complaints: true
+  preserve_diagnoses: true
+  preserve_vitals: true
+  preserve_labs: true
+  preserve_districts: true
+  preserve_hospitals: true
+
+security:
+  # Quarantine unsupported or corrupted files
+  quarantine_unsupported: true
+  quarantine_malformed: true
+  max_json_depth: 500
+  max_file_size_mb: 50
+  
+  # Safe filename masking
+  rename_pii_filenames: true
+  
+  # Side-channel defense: zero PII in logs, report or console
+  pii_free_logs: true
