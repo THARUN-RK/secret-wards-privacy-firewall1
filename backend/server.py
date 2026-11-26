@@ -151,6 +151,20 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
+    def _serve_export_file(self, filename: str, content_type: str):
+        """Serve an allowlisted export artifact from DEFAULT_OUTPUT_DIR safely."""
+        out_root = DEFAULT_OUTPUT_DIR.resolve()
+        target = (out_root / filename).resolve()
+        if not target.is_relative_to(out_root) or not target.is_file():
+            self._send_json({"error": f"No {filename} generated yet"}, 404)
+            return
+        raw = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def _send_json(self, data: Any, code: int = 200):
         body = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -315,28 +329,10 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
             })
 
         elif path == "/api/export/report.json":
-            rep_path = DEFAULT_OUTPUT_DIR / "report.json"
-            if not rep_path.is_file():
-                self._send_json({"error": "No report.json generated yet"}, 404)
-                return
-            raw = rep_path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            self._serve_export_file("report.json", "application/json; charset=utf-8")
 
         elif path == "/api/export/records.jsonl":
-            rec_path = DEFAULT_OUTPUT_DIR / "records.jsonl"
-            if not rec_path.is_file():
-                self._send_json({"error": "No records.jsonl generated yet"}, 404)
-                return
-            raw = rec_path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            self._serve_export_file("records.jsonl", "application/x-ndjson; charset=utf-8")
 
         elif path == "/api/policy":
             self._send_json(load_policy_dict())
@@ -465,8 +461,13 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Endpoint not found"}, 404)
 
 
+class RakshaHTTPServer(HTTPServer):
+    """Prevent silent port shadowing on Windows when another process holds the port."""
+    allow_reuse_address = False
+
+
 def run_server(port: int = 8080):
-    server = HTTPServer(("127.0.0.1", port), RakshaApiHandler)
+    server = RakshaHTTPServer(("127.0.0.1", port), RakshaApiHandler)
     print(f"RAKSHA Command Centre running at http://127.0.0.1:{port}")
     try:
         server.serve_forever()

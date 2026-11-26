@@ -78,6 +78,20 @@ class TestServerEndpoints(unittest.TestCase):
         headers, _ = self._execute_get("/api/file-preview?file=../../main.py")
         self.assertIn("404", headers)
 
+    def test_export_endpoints(self):
+        headers_rep, body_rep = self._execute_get("/api/export/report.json")
+        self.assertIn("200 OK", headers_rep)
+        self.assertIn("application/json", headers_rep)
+        rep = json.loads(body_rep.decode("utf-8"))
+        self.assertEqual(rep.get("schema"), "raksha-report/1")
+
+        headers_rec, body_rec = self._execute_get("/api/export/records.jsonl")
+        self.assertIn("200 OK", headers_rec)
+        self.assertIn("application/x-ndjson", headers_rec)
+        first_line = json.loads(body_rec.decode("utf-8").splitlines()[0])
+        self.assertIn("file", first_line)
+        self.assertIn("loc", first_line)
+
     def test_index_html_serving(self):
         headers, body = self._execute_get("/")
         self.assertIn("200 OK", headers)

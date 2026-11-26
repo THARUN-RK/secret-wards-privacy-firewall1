@@ -70,6 +70,51 @@ class TestLinkage(unittest.TestCase):
         k_idx = self.resolver.get_canonical_patient_key(r_idx)
         self.assertIsNone(k_idx)
 
+    def test_ambiguous_name_only_returns_none_and_hmac_stable(self):
+        from backend.privacy.pseudonyms import get_patient_pseudonym
+
+        self.resolver.register_record("h1#r0", text="Patient: Ramesh Kumar, cough", structured_fields={"patient_name": "Ramesh Kumar"})
+        self.resolver.register_record("h2#r0", text="Patient: Ramesh Kumar, fever", structured_fields={"patient_name": "Ramesh Kumar"})
+        self.resolver.resolve_clusters()
+        k1 = self.resolver.get_canonical_patient_key("h1#r0")
+        k2 = self.resolver.get_canonical_patient_key("h2#r0")
+        # Ambiguous name-only without corroborating clues or strong ID should remain unlinked
+        self.assertIsNone(k1)
+        self.assertIsNone(k2)
+        p1 = get_patient_pseudonym("phone:9876543210")
+        p2 = get_patient_pseudonym("phone:9876543210")
+        self.assertIsNotNone(p1)
+        self.assertEqual(p1, p2)
+
+    def test_base64_attachment_links_to_same_patient_across_hospitals(self):
+        """Bug: pipeline passes raw JSON text to IdentityResolver without decoding base64 attachments."""
+        import base64
+        import json
+        import tempfile
+        from pathlib import Path
+        from backend.core.pipeline import RakshaPipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "inp"
+            out = Path(tmp) / "out"
+            inp.mkdir()
+            payload = base64.b64encode(
+                b"Patient: Geeta Chauhan; MRN: JJH-0077132; Phone: +91 90011 22334; Diagnosis: asthma."
+            ).decode("ascii")
+            (inp / "att.json").write_text(
+                json.dumps({"document_id": "DOC-1", "contentType": "text/plain", "data": payload}),
+                encoding="utf-8",
+            )
+            (inp / "note.txt").write_text(
+                "Patient: Geeta Chauhan\nUHID: JJH-0077132\nMob: 9001122334\nDiagnosis: asthma.",
+                encoding="utf-8",
+            )
+            RakshaPipeline().run(inp, out)
+            recs = [json.loads(l) for l in (out / "records.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+            by_file = {r["file"]: r["patient"] for r in recs}
+            self.assertIsNotNone(by_file.get("sanitized/att.json"))
+            self.assertEqual(by_file.get("sanitized/att.json"), by_file.get("sanitized/note.txt"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,25 +55,67 @@ PIN_PATTERN = re.compile(
     r"\b[1-9][0-9]{5}\b"
 )
 
+# Verhoeff dihedral group tables for offline Aadhaar checksum verification
+_VERHOEFF_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+    (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8),
+    (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2),
+    (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+    (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+_VERHOEFF_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+    (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0),
+    (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5),
+    (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+
+
+def is_valid_verhoeff(digits: str) -> bool:
+    """Validate 12-digit Aadhaar checksum using Verhoeff dihedral D5 algorithm."""
+    clean = re.sub(r"\D", "", digits)
+    if len(clean) != 12 or clean[0] in ("0", "1"):
+        return False
+    c = 0
+    for i, ch in enumerate(reversed(clean)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(ch)]]
+    return c == 0
+
+
+# Insurance / Policy ID pattern (e.g., INS-AX-778812, PMJAY-UP-12345)
+INSURANCE_ID_PATTERN = re.compile(
+    r"\b(?:INS|PMJAY|ABPMJAY|CGHS|ESIC|POL)[-_][A-Z0-9]{1,8}(?:[-_][A-Z0-9]{2,12})+\b",
+    re.IGNORECASE,
+)
+
 # Contextual patterns for free text notes
 PATIENT_PREFIX_PATTERN = re.compile(
-    r"(?i)\b(?:patient(?:\s*name)?|pt\.?(?:\s*name)?|referral(?:\s*for)?|name|मरीज(?:\s*का\s*नाम)?|रोगी(?:\s*का\s*नाम)?)\s*[:=\-]\s*((?:(?!\s{2,}|\b(?:age|sex|reg|uhid|ipd|mob|phone|date|dob|आयु|उम्र)\b)[^\n,;|/()\t])+)"
+    r"(?i)(?<!:)\b(?:patient(?:[ \t]*name)?|pt\.?(?:[ \t]*name)?|referral(?:[ \t]*for)?|name|मरीज(?:[ \t]*का[ \t]*नाम)?|रोगी(?:[ \t]*का[ \t]*नाम)?)[ \t]*(?:[:=][ \t]*|-[ \t]+(?=[A-Za-z\u0900-\u097F]))((?:(?![ \t]{2,}|\b(?:age|sex|reg|uhid|ipd|mob|phone|date|dob|आयु|उम्र)\b)[^\n,;|/()\t])+)"
 )
 
 NOTE_FOR_PATTERN = re.compile(
-    r"(?i)\b(?:opd\s+)?note\s+for\s+((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]+(?:\s+[A-Za-z]+){0,3})"
+    r"(?i)\b(?:opd[ \t]+)?note[ \t]+for[ \t]+((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){0,3})"
 )
 
 RELATIVE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?<![Kk]/)\b(?:[swd]/o|c/o|father(?:'s)?(?:\s*name)?|husband(?:'s)?(?:\s*name)?|guardian|attendant(?:\s*name)?|caregiver|माता|पिता|पति|पुत्र|पुत्री)\s*[:=\-]?\s*((?:(?!\s{2,}|\b(?:mob|phone|age|bed)\b)[^\n,;|/()\t])+)"
+    r"(?i)(?<![Kk]/)(?:\b(?:guardian|attendant|caregiver|father|husband)(?:'s)?(?:[ \t]*name)?[ \t]*[:=\-][ \t]*(?:[csdw]/o[ \t]*[:=\-]?[ \t]*)?|(?:माता|पिता|पति)(?:[ \t]*का[ \t]*नाम)?[ \t]*[:=\-]?[ \t]*|\b(?:[swd]/o|c/o|पुत्र|पुत्री)[ \t]*[:=\-]?[ \t]*)((?:(?![ \t]{2,}|[ \t]+\b(?:mob|phone|age|bed|ne|ka|ki|ke|ko|se|is|are|reviewed|complaining)\b)[^\n,;|/()\t])+)"
 )
 
 VILLAGE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:village|vill|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला)\s*[:=\-]?\s*([^\n,;|/()]+)"
+    r"(?i)\b(?:village|vill\.?|gram|mohalla|gaon|गाँव|ग्राम|मोहल्ला)(?=[ \t]*[:=\-]|[ \t]+[A-Za-z\u0900-\u097F])[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
 )
 
 HOUSE_PREFIX_PATTERN = re.compile(
-    r"(?i)(?:house|flat|h\.no|h\s*no|मकान)\s*(?:no\.?|number)?\s*[:=\-]?\s*([^\n,;|/()]+)"
+    r"(?i)\b(?:house|flat|h\.no|h[ \t]*no|makan|मकान)(?:[ \t]*(?:no\.?|number|नं\.?))?(?=[ \t]*[:=\-]|[ \t]+\d)[ \t]*[:=\-]?[ \t]*([^\n,;|/()\t]+)"
 )
 
 # Date formats (DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD, DD-MM-YYYY, etc.)

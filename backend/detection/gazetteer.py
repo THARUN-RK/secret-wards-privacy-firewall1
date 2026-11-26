@@ -19,13 +19,19 @@ DOCTOR_PREFIXES = (
     "dr.", "dr ", "doctor ", "dr", "डॉ.", "डॉ ", "डॉक्टर "
 )
 
-# Common clinical complaints to distinguish from personal names
+# Common clinical complaints, diagnoses, and drug names to protect from redaction
 CLINICAL_COMPLAINTS = {
     "fever", "cough", "cold", "pain", "headache", "giddiness", "vomiting",
     "diarrhea", "diarrhoea", "nausea", "weakness", "dyspnea", "breathlessness",
     "swelling", "edema", "rash", "itching", "injury", "burn", "trauma",
     "chest pain", "abdominal pain", "pain abdomen", "loose stools", "backache",
-    "asha worker", "health worker", "anm worker", "staff nurse", "ward boy",
+    "body pain", "asha worker", "health worker", "anm worker", "staff nurse", "ward boy",
+    "parkinson", "parkinson's disease", "levodopa", "carbidopa", "metformin",
+    "amlodipine", "salbutamol", "pantoprazole", "paracetamol", "dolo", "aspirin",
+    "ramipril", "atorvastatin", "azithromycin", "ceftriaxone", "doxycycline",
+    "glimepiride", "insulin", "levothyroxine", "ferrous sulfate", "ferrous sulphate",
+    "telmisartan", "dengue", "diabetes", "hypertension", "asthma", "anemia",
+    "anaemia", "gastritis", "tuberculosis", "hypothyroidism", "typhoid",
     "बुखार", "दर्द", "खांसी", "उल्टी", "दस्त", "चक्कर", "पेट दर्द", "कमजोरी",
     "सांस लेने में तकलीफ", "सूजन", "खुजली", "घबराहट"
 }

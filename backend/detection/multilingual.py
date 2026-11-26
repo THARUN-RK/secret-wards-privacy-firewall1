@@ -21,6 +21,7 @@ from backend.detection.patterns import (
     ABHA_NUMBER_PATTERN,
     EMAIL_PATTERN,
     HOUSE_PREFIX_PATTERN,
+    INSURANCE_ID_PATTERN,
     MRN_PATTERN,
     PAN_PATTERN,
     PATIENT_PREFIX_PATTERN,
@@ -29,6 +30,7 @@ from backend.detection.patterns import (
     PIN_PATTERN,
     RELATIVE_PREFIX_PATTERN,
     VILLAGE_PREFIX_PATTERN,
+    is_valid_verhoeff,
 )
 from backend.privacy.dateshift import shift_date_by_days, shift_iso_timestamp
 from backend.privacy.generalization import generalize_age, mask_pin_code
@@ -69,10 +71,11 @@ COLUMN_CATEGORIES = {
     },
     "MRN": {
         "mrn", "uhid", "ipd_no", "opd_no", "reg_no", "patient_id", "patientid",
-        "patient_ref", "hospital_id", "registration_no", "admission_no", "reg no"
+        "patient_ref", "hospital_id", "hospital_record_no", "registration_no",
+        "admission_no", "reg no", "अस्पताल_आईडी", "पंजीकरण सं."
     },
     "VILLAGE": {
-        "village", "gram", "gaon", "mohalla", "गाँव", "ग्राम", "मोहल्ला",
+        "village", "address_village", "gram", "gaon", "mohalla", "गाँव", "ग्राम", "मोहल्ला",
         "village/mohalla"
     },
     "HOUSE": {
@@ -90,18 +93,21 @@ COLUMN_CATEGORIES = {
         "age", "umar", "उम्र", "आयु"
     },
     "DOB": {
-        "dob", "date_of_birth", "janm tithi", "जन्म तिथि", "dob (mm/dd/yyyy)",
+        "dob", "date_of_birth", "birth_date", "janm tithi", "जन्म तिथि",
+        "dob (mm/dd/yyyy)", "birthdate"
+    },
+    "CLINICAL_DATE": {
         "registered (mm/dd/yyyy)", "reg date", "registration date", "registered_on",
-        "birthdate"
+        "admission_date", "discharge_date", "visit_date"
     },
     "PRESERVED": {
-        "diagnosis", "prescriptions", "chief_complaint", "symptoms", "vitals",
-        "bp", "pulse", "spo2", "temperature", "temp", "lab_test", "result",
-        "unit", "units", "dosage", "frequency", "doctor_name", "physician",
-        "treating_doctor", "dr_name", "district", "jila", "जिला", "tehsil",
-        "तहसील", "hospital", "hospital_name", "admission_date", "discharge_date",
-        "visit_date", "gender", "sex", "ling", "लिंग", "package_code", "procedure",
-        "amount_inr", "status", "test", "loinc", "value"
+        "diagnosis", "clinical_impression", "prescriptions", "chief_complaint", "symptoms",
+        "vitals", "bp", "pulse", "spo2", "temperature", "temp", "lab_test", "result",
+        "unit", "units", "drug", "medication", "dosage", "frequency", "instructions",
+        "doctor_name", "physician", "treating_doctor", "dr_name", "district", "jila",
+        "जिला", "tehsil", "तहसील", "hospital", "hospital_name", "gender", "sex",
+        "ling", "लिंग", "package_code", "procedure", "amount_inr", "status",
+        "test", "loinc", "value"
     }
 }
 
@@ -109,6 +115,7 @@ COLUMN_CATEGORIES = {
 def classify_column(header: str) -> str | None:
     """Classify a structured column header into a semantic category."""
     clean_h = re.sub(r"[_\s\-]+", "_", header.strip().lower())
+    segments = [seg for seg in clean_h.split("_") if seg]
     for category, terms in COLUMN_CATEGORIES.items():
         if clean_h in terms:
             return category
@@ -116,9 +123,14 @@ def classify_column(header: str) -> str | None:
             clean_t = re.sub(r"[_\s\-]+", "_", t)
             if clean_t == clean_h:
                 return category
-    for category in ("DOB", "PATIENT_NAME", "RELATIVE_NAME", "ADDRESS", "PIN", "PHONE", "AADHAAR", "ABHA", "INSURANCE_ID"):
+    for category in ("DOB", "CLINICAL_DATE", "MRN", "VILLAGE", "PATIENT_NAME", "RELATIVE_NAME", "ADDRESS", "PIN", "PHONE", "AADHAAR", "ABHA", "INSURANCE_ID"):
         for t in COLUMN_CATEGORIES[category]:
-            if t in clean_h:
+            clean_t = re.sub(r"[_\s\-]+", "_", t)
+            if t.isascii():
+                if clean_t in clean_h:
+                    return category
+            elif clean_t in segments:
+                # Require whole underscore segment match for Devanagari (prevents 'पता' in 'अस्पताल')
                 return category
     return None
 
@@ -141,52 +153,52 @@ def is_preserved_district(text: str) -> bool:
     return norm in PRESERVED_DISTRICTS
 
 
-# Narrative & contextual patterns
+# Narrative & contextual patterns (use [ \t] so single-line name rules never span newlines)
 HONORIFIC_SUFFIX_RE = re.compile(
-    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?)[ \t]*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
     re.I
 )
 ATTENDANT_POSSESSIVE_RE = re.compile(
-    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]+)'s\s*(?:attendant|relative|family|guardian)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?[ \t]+)?[A-Z][a-z]+)'s[ \t]*(?:attendant|relative|family|guardian)\b",
     re.I
 )
 NOTE_HEADER_REL_RE = re.compile(
-    r"(?m)^((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*([WSDC]/o)\s+([A-Za-z\s]+?),"
+    r"(?m)^((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?),[ \t]*([WSDC]/o)[ \t]+([A-Za-z \t]+?),"
 )
 WHATSAPP_SENDER_RE = re.compile(
-    r"\[\d{1,2}/\d{1,2}/\d{2,4},\s*[\d:]+\s*(?:am|pm|AM|PM)?\]\s*([^:\n]+):"
+    r"\[\d{1,2}/\d{1,2}/\d{2,4},[ \t]*[\d:]+[ \t]*(?:am|pm|AM|PM)?\][ \t]*([^:\n]+):"
 )
 CALL_BY_RE = re.compile(
-    r"(?i)(?:called by|witnessed by|referred by|raised by)\s+([A-Za-z]+(?:\s+[A-Za-z]+)+)"
+    r"(?i)(?:called by|witnessed by|referred by|raised by)[ \t]+([A-Za-z]+(?:[ \t]+[A-Za-z]+)+)"
 )
 VISITOR_LOG_RE = re.compile(
-    r"\b\d{1,2}:\d{2}\s*-\s*([A-Za-z]+(?:\s+[A-Za-z]+)+)\s*\((?:attendant|visitor|relative)"
+    r"\b\d{1,2}:\d{2}[ \t]*-[ \t]*([A-Za-z]+(?:[ \t]+[A-Za-z]+)+)[ \t]*\((?:attendant|visitor|relative)"
 )
 HINGLISH_KCO = re.compile(
-    r"\b\d{1,2}:\d{2}\s*-\s*([A-Z][a-z]*\.?(?:\s+[A-Za-z]+)+)\s*-\s*K/C/O",
+    r"\b\d{1,2}:\d{2}[ \t]*-[ \t]*([A-Z][a-z]*\.?(?:[ \t]+[A-Za-z]+)+)[ \t]*-[ \t]*K/C/O",
     re.I
 )
 HINDI_COMPLAINT_REPEAT = re.compile(
-    r"([^\n\t]+?)\s*को\s*(\d+\s*दिन\s*से)"
+    r"([^\n\t]+?)[ \t]*को[ \t]*(\d+[ \t]*दिन[ \t]*से)"
 )
 HINDI_NAME_PREFIX = re.compile(
-    r"(?:नाम|मरीज):\s*([^\n\t]+?)(?=\s+आयु|\n|$)"
+    r"(?:नाम|मरीज):[ \t]*([^\n\t]+?)(?=[ \t]+आयु|\n|$)"
 )
 HINDI_VILLAGE_PREFIX = re.compile(
-    r"(?:ग्राम|गाँव):\s*([^\n\t]+)"
+    r"(?:ग्राम|गाँव):[ \t]*([^\n\t]+)"
 )
 
 # Additional patterns for discharge summary address components
 DOB_LINE_PATTERN = re.compile(
-    r"(?i)(DOB\s*[:=\-]\s*)\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}"
+    r"(?i)(DOB[ \t]*[:=\-][ \t]*)(?:\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
 )
 
 ADDRESS_LINE_PATTERN = re.compile(
-    r"(?i)(Address\s*[:=\-]\s*)([^\n]+)"
+    r"(?i)(Address[ \t]*[:=\-][ \t]*)([^\n]+)"
 )
 
 ATTENDANT_LINE_PATTERN = re.compile(
-    r"(?i)(?:Attendant|Accompanied by|accompanied by)\s*[:=\-]?\s*([A-Z][a-z]+(?:\s+[A-Za-z]+){0,3})((?:\s*,\s*Mob\.?\s*[\d\[\]PHONE ]+)?)"
+    r"(?:[Aa]ttendant|[Aa]ccompanied[ \t]+by)[ \t]*[:=\-]?[ \t]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,3})((?:[ \t]*,[ \t]*(?:[Mm]ob\.?[ \t]*[\d\[\]PHONE ]+|son|daughter|wife|husband|brother|father|mother))?)"
 )
 
 # Landmark patterns (English and Hindi)
@@ -254,9 +266,18 @@ class DetectionEngine:
         if n:
             self._record_detection("PHONE", n)
 
-        text, n = AADHAAR_PATTERN.subn("[AADHAAR]", text)
-        if n:
-            self._record_detection("AADHAAR", n)
+        def repl_aadhaar(m: re.Match) -> str:
+            raw_tok = m.group(0)
+            digits = re.sub(r"\D", "", raw_tok)
+            is_grouped = len(raw_tok) > 12
+            pre = text[max(0, m.start() - 25):m.start()].lower()
+            has_ctx = any(k in pre for k in ("aadhaar", "aadhar", "uid", "आधार"))
+            if is_valid_verhoeff(digits) or is_grouped or has_ctx:
+                self._record_detection("AADHAAR", 1)
+                return "[AADHAAR]"
+            return raw_tok
+
+        text = AADHAAR_PATTERN.sub(repl_aadhaar, text)
 
         text, n = AADHAAR_MASKED_PATTERN.subn("[AADHAAR_MASKED]", text)
         if n:
@@ -272,6 +293,10 @@ class DetectionEngine:
         text, n = PAN_PATTERN.subn("[PAN]", text)
         if n:
             self._record_detection("PAN", n)
+
+        text, n = INSURANCE_ID_PATTERN.subn("[INSURANCE_ID]", text)
+        if n:
+            self._record_detection("INSURANCE_ID", n)
 
         text, n = EMAIL_PATTERN.subn("[EMAIL]", text)
         if n:
@@ -421,7 +446,7 @@ class DetectionEngine:
         def replace_patient_prefix(m: re.Match) -> str:
             full = m.group(0)
             candidate = m.group(1).strip()
-            if is_doctor_name(candidate):
+            if is_doctor_name(candidate) or is_clinical_complaint(candidate):
                 return full
             self._record_detection("PATIENT_NAME", 1)
             replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
@@ -433,7 +458,7 @@ class DetectionEngine:
         def replace_note_for(m: re.Match) -> str:
             full = m.group(0)
             candidate = m.group(1).strip()
-            if is_doctor_name(candidate):
+            if is_doctor_name(candidate) or is_clinical_complaint(candidate):
                 return full
             self._record_detection("PATIENT_NAME", 1)
             replacement = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
@@ -443,12 +468,14 @@ class DetectionEngine:
 
         def replace_relative_prefix(m: re.Match) -> str:
             full = m.group(0)
-            candidate = m.group(1).strip()
-            if is_clinical_complaint(candidate) or is_doctor_name(candidate):
+            raw_cap = m.group(1)
+            candidate = raw_cap.strip()
+            if not candidate or is_clinical_complaint(candidate) or is_doctor_name(candidate):
                 return full
             self._record_detection("RELATIVE_NAME", 1)
             prefix = full[: m.start(1) - m.start(0)]
-            return f"{prefix}[RELATIVE_NAME]"
+            trailing_ws = raw_cap[len(raw_cap.rstrip(" \t")):]
+            return f"{prefix}[RELATIVE_NAME]{trailing_ws}"
 
         text = RELATIVE_PREFIX_PATTERN.sub(replace_relative_prefix, text)
 
@@ -795,5 +822,10 @@ class DetectionEngine:
         if column_category == "DOB":
             self._record_detection("DOB", 1)
             return "[DOB]"
+
+        if column_category == "CLINICAL_DATE":
+            if date_shift_days:
+                return shift_date_by_days(str_val, date_shift_days)
+            return str_val
 
         return self.clean_text_content(str_val, patient_pseudonym, date_shift_days)

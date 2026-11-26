@@ -50,3 +50,29 @@ def process_base64_chunks(text: str, cleaner_fn: Callable[[str], str]) -> str:
 def is_devanagari(text: str) -> bool:
     """Check if the text contains Devanagari script characters."""
     return any("\u0900" <= ch <= "\u097f" for ch in text)
+
+
+_DEVA_TO_LATIN = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ऋ": "ri",
+    "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au",
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "च": "ch", "छ": "chh",
+    "ज": "j", "झ": "jh", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+    "ा": "a", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri",
+    "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ं": "n", "ः": "h", "ँ": "n", "्": "",
+    "०": "0", "१": "1", "२": "2", "३": "3", "४": "4",
+    "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+}
+
+
+def devanagari_to_latin(text: str) -> str:
+    """Offline rule-based Devanagari to Latin transliteration for cross-script normalization."""
+    if not text:
+        return ""
+    out = []
+    for ch in text:
+        out.append(_DEVA_TO_LATIN.get(ch, ch))
+    return "".join(out)
