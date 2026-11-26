@@ -200,14 +200,6 @@ class RakshaPipeline:
                         continue
 
                     header, rows = reader[0], reader[1:]
-                    parsed_files[rel] = {
-                        "type": "table",
-                        "delimiter": delimiter,
-                        "header": header,
-                        "rows": rows,
-                        "sha": sha,
-                        "entry": entry
-                    }
 
                     # Register rows for identity resolution
                     col_cats = [classify_column(h) for h in header]
@@ -218,6 +210,15 @@ class RakshaPipeline:
                             for c_idx in range(min(len(header), len(row)))
                         }
                         self.resolver.register_record(rec_id, text=delimiter.join(row), structured_fields=row_dict)
+
+                    parsed_files[rel] = {
+                        "type": "table",
+                        "delimiter": delimiter,
+                        "header": header,
+                        "rows": rows,
+                        "sha": sha,
+                        "entry": entry
+                    }
 
                 elif ext == ".json":
                     try:
@@ -245,13 +246,6 @@ class RakshaPipeline:
                         self.stats.files_quarantined += 1
                         continue
 
-                    parsed_files[rel] = {
-                        "type": "json",
-                        "data": data,
-                        "sha": sha,
-                        "entry": entry
-                    }
-
                     is_doc = (
                         not isinstance(data, dict)
                         or data.get("resourceType") == "Bundle"
@@ -261,7 +255,7 @@ class RakshaPipeline:
                         )
                     )
                     if is_doc:
-                        self.resolver.register_record(f"{rel}#doc", text=text, structured_fields=None)
+                        self.resolver.register_record(f"{rel}#doc", text=text, structured_fields=data)
                     else:
                         for k, v in data.items():
                             if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
@@ -273,14 +267,21 @@ class RakshaPipeline:
                                         structured_fields=item
                                     )
 
+                    parsed_files[rel] = {
+                        "type": "json",
+                        "data": data,
+                        "sha": sha,
+                        "entry": entry
+                    }
+
                 else:  # .txt note
+                    self.resolver.register_record(f"{rel}#doc", text=text, structured_fields=None)
                     parsed_files[rel] = {
                         "type": "txt",
                         "text": text,
                         "sha": sha,
                         "entry": entry
                     }
-                    self.resolver.register_record(f"{rel}#doc", text=text, structured_fields=None)
 
             except Exception as exc:
                 entry.update(output=None, status="quarantined", reason=type(exc).__name__)

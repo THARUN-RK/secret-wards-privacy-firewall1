@@ -15,14 +15,15 @@ SECRET_ENV_VAR = "RAKSHA_SECRET"
 
 
 def get_secret() -> bytes:
-    """Retrieve secret key from environment variable.
+    """Retrieve required secret key from environment variable.
 
-    Falls back to a secure constant in dev mode if unset, but never prints it.
+    Fails loudly if RAKSHA_SECRET is unset or empty; never falls back to a hardcoded secret.
     """
-    secret = os.environ.get(SECRET_ENV_VAR, "")
+    secret = os.environ.get(SECRET_ENV_VAR, "").strip()
     if not secret:
-        # Fallback to dev secret if not provided, ensuring deterministic behavior
-        secret = "raksha-default-dev-secret-2026"
+        raise RuntimeError(
+            f"{SECRET_ENV_VAR} environment variable is required and must be set."
+        )
     return secret.encode("utf-8")
 
 

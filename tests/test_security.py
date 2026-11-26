@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from backend.core.pipeline import RakshaPipeline
 
 
@@ -51,13 +53,13 @@ def test_no_pii_or_secret_in_stdout_stderr_and_quarantine(tmp_path: Path, capsys
 
 
 def test_secret_fallback_must_not_silently_use_hardcoded_key_when_unset():
-    """Security check: running without RAKSHA_SECRET should be detectable (not silent static key in prod)."""
+    """Security check: running without RAKSHA_SECRET must fail loudly (no hardcoded fallback)."""
     from backend.security.crypto import get_secret
 
     old = os.environ.pop("RAKSHA_SECRET", None)
     try:
-        # In strict security mode, empty RAKSHA_SECRET should not match a known hardcoded string like 'raksha-default-dev-secret-2026'
-        assert get_secret() != b"raksha-default-dev-secret-2026"
+        with pytest.raises(RuntimeError):
+            get_secret()
     finally:
         if old is not None:
             os.environ["RAKSHA_SECRET"] = old

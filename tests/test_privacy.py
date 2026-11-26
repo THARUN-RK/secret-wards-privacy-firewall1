@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import unittest
 from backend.privacy.dateshift import shift_date_string
 from backend.privacy.generalization import generalize_age, mask_pin_code
@@ -9,6 +10,16 @@ from backend.security.crypto import derive_date_shift_days, derive_pseudonym
 
 
 class TestPrivacy(unittest.TestCase):
+    def setUp(self):
+        self._old_secret = os.environ.get("RAKSHA_SECRET")
+        os.environ["RAKSHA_SECRET"] = "raksha-test-suite-secret"
+
+    def tearDown(self):
+        if self._old_secret is None:
+            os.environ.pop("RAKSHA_SECRET", None)
+        else:
+            os.environ["RAKSHA_SECRET"] = self._old_secret
+
     def test_pseudonym_stability_and_determinism(self):
         secret = b"raksha-test-secret-2026"
         key = "aadhaar:123456789012"

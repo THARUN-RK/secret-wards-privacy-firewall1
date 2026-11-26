@@ -7,7 +7,8 @@ from pathlib import Path
 from backend.core.pipeline import RakshaPipeline
 
 
-def test_report_must_not_mark_sanitized_if_residual_pii_remains_and_tracks_suppression(tmp_path: Path):
+def test_report_must_not_mark_sanitized_if_residual_pii_remains_and_tracks_suppression(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-report-test-secret")
     inp = tmp_path / "inp"
     out = tmp_path / "out"
     inp.mkdir()

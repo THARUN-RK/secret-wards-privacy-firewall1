@@ -22,6 +22,8 @@ def tree_digest(root: Path) -> str:
 
 class TestPipelineContract(unittest.TestCase):
     def setUp(self):
+        self._old_secret = os.environ.get("RAKSHA_SECRET")
+        os.environ["RAKSHA_SECRET"] = "raksha-contract-test-secret"
         self.temp_dir = Path(tempfile.mkdtemp(prefix="raksha-contract-test-"))
         self.input_dir = self.temp_dir / "input"
         self.output_dir = self.temp_dir / "output"
@@ -63,6 +65,10 @@ class TestPipelineContract(unittest.TestCase):
         (self.input_dir / "misc" / "empty.csv").write_bytes(b"")
 
     def tearDown(self):
+        if self._old_secret is None:
+            os.environ.pop("RAKSHA_SECRET", None)
+        else:
+            os.environ["RAKSHA_SECRET"] = self._old_secret
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_pipeline_execution_and_contract(self):

@@ -1,13 +1,22 @@
 """Unit tests for patient linkage, identity resolution, and collision prevention."""
 from __future__ import annotations
 
+import os
 import unittest
 from backend.linkage.resolver import IdentityResolver
 
 
 class TestLinkage(unittest.TestCase):
     def setUp(self):
+        self._old_secret = os.environ.get("RAKSHA_SECRET")
+        os.environ["RAKSHA_SECRET"] = "raksha-linkage-test-secret"
         self.resolver = IdentityResolver()
+
+    def tearDown(self):
+        if self._old_secret is None:
+            os.environ.pop("RAKSHA_SECRET", None)
+        else:
+            os.environ["RAKSHA_SECRET"] = self._old_secret
 
     def test_strong_identifier_linkage(self):
         # Two records from different hospitals sharing the same Aadhaar
@@ -114,6 +123,155 @@ class TestLinkage(unittest.TestCase):
             by_file = {r["file"]: r["patient"] for r in recs}
             self.assertIsNotNone(by_file.get("sanitized/att.json"))
             self.assertEqual(by_file.get("sanitized/att.json"), by_file.get("sanitized/note.txt"))
+
+    def test_twins_and_rhyming_twins_sharing_household_phone_do_not_merge(self):
+        r1 = "hosp_a#row:0"
+        d1 = {
+            "patient_name": "Aarav Sharma",
+            "dob": "2015-06-18",
+            "relative_name": "Rakesh Sharma",
+            "phone": "9811122233",
+            "village": "Madhopur",
+        }
+        r2 = "hosp_b#row:0"
+        d2 = {
+            "patient_name": "Arjun Sharma",
+            "dob": "2015-06-18",
+            "relative_name": "Rakesh Sharma",
+            "phone": "9811122233",
+            "village": "Madhopur",
+        }
+        r3 = "hosp_c#row:0"
+        d3 = {"patient_name": "Rohan Verma", "dob": "2018-04-02", "phone": "9822233344"}
+        r4 = "hosp_d#row:0"
+        d4 = {"patient_name": "Mohan Verma", "dob": "2018-04-02", "phone": "9822233344"}
+
+        for rid, d in ((r1, d1), (r2, d2), (r3, d3), (r4, d4)):
+            self.resolver.register_record(rid, text="", structured_fields=d)
+        self.resolver.resolve_clusters()
+
+        self.assertEqual(self.resolver.ds.find(r1) != self.resolver.ds.find(r2), True)
+        self.assertEqual(self.resolver.ds.find(r3) != self.resolver.ds.find(r4), True)
+
+    def test_same_name_different_dob_and_father_son_do_not_merge(self):
+        # Same name, different DOB
+        a1 = "h1#row:1"
+        a2 = "h2#row:1"
+        self.resolver.register_record(a1, text="", structured_fields={
+            "patient_name": "Ramesh Kumar", "dob": "1980-05-12", "village": "Sitapur"
+        })
+        self.resolver.register_record(a2, text="", structured_fields={
+            "patient_name": "Ramesh Kumar", "dob": "1992-11-03", "village": "Sitapur"
+        })
+
+        # Father / son sharing exact name & address
+        f1 = "h3#row:1"
+        s1 = "h4#row:1"
+        self.resolver.register_record(f1, text="", structured_fields={
+            "patient_name": "Rajesh Verma", "age": 65, "village": "Kallapura"
+        })
+        self.resolver.register_record(s1, text="", structured_fields={
+            "patient_name": "Rajesh Verma", "age": 37, "relative_name": "Rajesh Verma", "village": "Kallapura"
+        })
+        self.resolver.resolve_clusters()
+
+        self.assertNotEqual(self.resolver.ds.find(a1), self.resolver.ds.find(a2))
+        self.assertNotEqual(self.resolver.ds.find(f1), self.resolver.ds.find(s1))
+
+    def test_ocr_typo_and_cross_script_devanagari_latin_link(self):
+        # OCR typo with >= 3 corroborating signals
+        o1 = "h_ocr1#row:0"
+        o2 = "h_ocr2#row:0"
+        self.resolver.register_record(o1, text="", structured_fields={
+            "patient_name": "Rarnesh Kumar", "dob": "1982-01-10", "pin": "560001"
+        })
+        self.resolver.register_record(o2, text="", structured_fields={
+            "patient_name": "Ramesh Kumar", "dob": "1982-01-10", "pin": "560001"
+        })
+
+        # Devanagari vs Latin spelling with DOB + village + gender
+        d_rec = "h_hi#row:0"
+        l_rec = "h_en#row:0"
+        self.resolver.register_record(d_rec, text="", structured_fields={
+            "रोगी_का_नाम": "शाहिद मोहम्मद", "जन्म तिथि": "12-05-1980", "गाँव": "रामपुर", "gender": "M"
+        })
+        self.resolver.register_record(l_rec, text="", structured_fields={
+            "patient_name": "Shahid Mohammad", "birth_date": "1980-05-12", "village": "Rampur", "gender": "Male"
+        })
+        self.resolver.resolve_clusters()
+
+        self.assertEqual(self.resolver.get_canonical_patient_key(o1), self.resolver.get_canonical_patient_key(o2))
+        self.assertIsNotNone(self.resolver.get_canonical_patient_key(o1))
+        self.assertEqual(self.resolver.get_canonical_patient_key(d_rec), self.resolver.get_canonical_patient_key(l_rec))
+        self.assertIsNotNone(self.resolver.get_canonical_patient_key(d_rec))
+
+    def test_ambiguous_tie_returns_none_and_missing_secret_fails_loudly(self):
+        from backend.privacy.pseudonyms import get_patient_pseudonym
+
+        # Two conflicting candidates (distinct Aadhaars) match an incoming demographic record identically
+        self.resolver.register_record("cand_a#0", text="", structured_fields={
+            "patient_name": "Kiran Mehta", "dob": "1979-08-20", "village": "Bhimnagar", "aadhaar": "222233334444"
+        })
+        self.resolver.register_record("cand_b#0", text="", structured_fields={
+            "patient_name": "Kiran Mehta", "dob": "1979-08-20", "village": "Bhimnagar", "aadhaar": "555566667777"
+        })
+        self.resolver.register_record("query#0", text="", structured_fields={
+            "patient_name": "Kiran Mehta", "dob": "1979-08-20", "village": "Bhimnagar"
+        })
+        self.resolver.resolve_clusters()
+        self.assertIsNone(self.resolver.get_canonical_patient_key("query#0"))
+
+        # Pseudonym derivation fails loudly when RAKSHA_SECRET is unset
+        saved = os.environ.pop("RAKSHA_SECRET", None)
+        try:
+            with self.assertRaises(RuntimeError):
+                get_patient_pseudonym("aadhaar:222233334444")
+        finally:
+            if saved is not None:
+                os.environ["RAKSHA_SECRET"] = saved
+
+    def test_four_hospital_end_to_end_linkage_embeds_pseudonym_in_sanitized_outputs(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from backend.core.pipeline import RakshaPipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "inp"
+            out = Path(tmp) / "out"
+            inp.mkdir()
+            (inp / "h1.csv").write_text(
+                "patient_name,dob,village,diagnosis\n"
+                "Geeta Chauhan,1975-03-14,Madhopur,Hypertension\n",
+                encoding="utf-8",
+            )
+            (inp / "h2.tsv").write_text(
+                "रोगी_का_नाम\tजन्म तिथि\tगाँव\tदवा\n"
+                "गीता चौहान\t14/03/1975\tमाधोपुर\tAmlodipine 5 mg\n",
+                encoding="utf-8",
+            )
+            (inp / "h3.json").write_text(
+                json.dumps({
+                    "patient": {"full_name": "Geeta Chauhan", "dob": "1975-03-14", "address": {"village": "Madhopur"}},
+                    "clinical": {"medication": {"name": "Amlodipine 5 mg"}},
+                }),
+                encoding="utf-8",
+            )
+            (inp / "h4.txt").write_text(
+                "Patient: Geeta Chauhan\nDOB: 14-03-1975\nVillage: Madhopur\nDiagnosis: Hypertension\n",
+                encoding="utf-8",
+            )
+
+            RakshaPipeline().run(inp, out)
+            recs = [json.loads(l) for l in (out / "records.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+            pids = {r["patient"] for r in recs}
+            self.assertEqual(len(pids), 1)
+            psn = next(iter(pids))
+            self.assertIsNotNone(psn)
+            self.assertTrue(psn.startswith("PSN-"))
+            # Verify embedded pseudonym in sanitized files across all 4 hospitals
+            for fname in ("h1.csv", "h2.tsv", "h3.json", "h4.txt"):
+                self.assertIn(psn, (out / "sanitized" / fname).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

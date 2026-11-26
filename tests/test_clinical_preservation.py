@@ -9,7 +9,8 @@ from backend.core.pipeline import RakshaPipeline
 from backend.privacy.dateshift import shift_date_string
 
 
-def test_utf16_tsv_parkinsons_levodopa_and_structured_meds_preserved(tmp_path: Path):
+def test_utf16_tsv_parkinsons_levodopa_and_structured_meds_preserved(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-clinical-test-secret")
     inp = tmp_path / "inp"
     out = tmp_path / "out"
     inp.mkdir()
@@ -52,7 +53,8 @@ def test_utf16_tsv_parkinsons_levodopa_and_structured_meds_preserved(tmp_path: P
     assert "SpO2 98%" in san_json["notes"]
 
 
-def test_stay_intervals_preserved_after_date_shift():
+def test_stay_intervals_preserved_after_date_shift(monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-clinical-test-secret")
     d_adm = shift_date_string("2026-05-10", "patient-key-99", max_days=180)
     d_dis = shift_date_string("2026-05-19", "patient-key-99", max_days=180)
     assert (dt.date.fromisoformat(d_dis) - dt.date.fromisoformat(d_adm)).days == 9

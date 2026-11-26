@@ -12,7 +12,8 @@ from backend.detection.multilingual import DetectionEngine
 from backend.utils.text import Base64BombError
 
 
-def test_nested_json_keys_medication_and_metadata_bugs(tmp_path: Path):
+def test_nested_json_keys_medication_and_metadata_bugs(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-structured-test-secret")
     inp = tmp_path / "inp"
     out = tmp_path / "out"
     inp.mkdir()
@@ -54,7 +55,8 @@ def test_nested_json_keys_medication_and_metadata_bugs(tmp_path: Path):
     assert "MRN-A-10021" not in json.dumps(res["metadata"])
 
 
-def test_csv_and_tsv_header_corruption_bugs(tmp_path: Path):
+def test_csv_and_tsv_header_corruption_bugs(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-structured-test-secret")
     inp = tmp_path / "inp"
     out = tmp_path / "out"
     inp.mkdir()
@@ -115,7 +117,8 @@ def test_fhir_references_and_base64_roundtrip():
     assert "Salbutamol 2 mg" in decoded
 
 
-def test_recursive_json_base64_bomb_and_depth_guards(tmp_path: Path):
+def test_recursive_json_base64_bomb_and_depth_guards(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-structured-test-secret")
     eng = DetectionEngine()
     inner_json = {
         "patient": {"full_name": "Kiran Mehta", "mrn": "MRN-Z-9901"},
@@ -156,7 +159,8 @@ def test_recursive_json_base64_bomb_and_depth_guards(tmp_path: Path):
     assert rep["files"][0]["status"] == "quarantined"
 
 
-def test_csv_header_pii_redacted_while_fhir_clinical_resources_preserved(tmp_path: Path):
+def test_csv_header_pii_redacted_while_fhir_clinical_resources_preserved(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-structured-test-secret")
     eng = DetectionEngine()
     bundle = {
         "resourceType": "Bundle",
