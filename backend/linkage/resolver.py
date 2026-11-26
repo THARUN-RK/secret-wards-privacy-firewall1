@@ -12,7 +12,11 @@ import re
 from typing import Any
 
 from backend.detection.gazetteer import CLINICAL_COMPLAINTS, DOCTOR_PREFIXES
-from backend.detection.multilingual import classify_column
+from backend.detection.multilingual import (
+    classify_column,
+    classify_entity_context,
+    detect_entities,
+)
 from backend.detection.patterns import (
     AADHAAR_PATTERN,
     ABHA_NUMBER_PATTERN,
@@ -30,6 +34,10 @@ _SKIP_NAME_PARENTS = {
     "hospital", "clinic", "facility", "organization", "practitioner",
     "doctor", "physician", "lab", "labs", "test", "tests", "diagnosis",
     "condition", "procedure", "department", "clinical",
+    "panel", "panels", "service", "services", "investigation", "investigations",
+    "observation", "observations", "component", "components", "item", "items",
+    "report", "reports", "specimen", "specimens", "sample", "samples",
+    "referrer", "referred_by",
 }
 
 
@@ -386,7 +394,13 @@ class IdentityResolver:
                 elif col_cat == "MRN":
                     digits = re.findall(r"\d", val_clean)
                     if len(digits) >= 3:
-                        evidence["strong_ids"].add(f"hosp_id:{normalize_text(val_clean)}")
+                        if ABHA_NUMBER_PATTERN.fullmatch(val_clean.strip()) and len(digits) == 14:
+                            ab_tok = f"abha:{''.join(digits)}"
+                            evidence["strong_ids"].add(ab_tok)
+                            evidence["unique_ids"].add(ab_tok)
+                        else:
+                            norm_mrn = re.sub(r"[/_\s]+", "-", normalize_text(val_clean))
+                            evidence["strong_ids"].add(f"hosp_id:{norm_mrn}")
 
                 elif col_cat == "RELATIVE_NAME":
                     clean_rel = re.sub(r"(?i)^(?:[swd]/o|c/o)\s*[:=\-]?\s*", "", val_clean).strip()
@@ -400,7 +414,8 @@ class IdentityResolver:
                     last_name = val_clean
 
                 elif col_cat == "PATIENT_NAME":
-                    evidence["name"] = normalize_text(val_clean)
+                    if not evidence["name"] or k_clean in ("patient_name", "patient", "full_name", "fullname", "patientname"):
+                        evidence["name"] = normalize_text(val_clean)
 
                 elif col_cat == "VILLAGE":
                     evidence["village"] = phonetic_fold_name(val_clean)
@@ -441,7 +456,8 @@ class IdentityResolver:
             for m_mrn in MRN_PATTERN.finditer(record_id):
                 matched = m_mrn.group(0)
                 if len(re.findall(r"\d", matched)) >= 3:
-                    evidence["strong_ids"].add(f"hosp_id:{normalize_text(matched)}")
+                    norm_mrn = re.sub(r"[/_\s]+", "-", normalize_text(matched))
+                    evidence["strong_ids"].add(f"hosp_id:{norm_mrn}")
 
         combined_text = "\n".join([t for t in ([base_text] + extra_texts) if t])
         # 2. Extract from unstructured / decoded text content
@@ -486,7 +502,8 @@ class IdentityResolver:
             for m in MRN_PATTERN.finditer(combined_text):
                 matched = m.group(0)
                 if len(re.findall(r"\d", matched)) >= 3:
-                    evidence["strong_ids"].add(f"hosp_id:{normalize_text(matched)}")
+                    norm_mrn = re.sub(r"[/_\s]+", "-", normalize_text(matched))
+                    evidence["strong_ids"].add(f"hosp_id:{norm_mrn}")
 
             _stop_re = r"(?=[ \t]+(?:Age(?:/Sex)?|Gender|Sex|DOB|Mob|Mobile|Phone|UHID|MRN|PIN|Pin|[SWDC]/o|आयु|उम्र|लिंग|मोबाइल|पता|गाँव|पुत्र|पुत्री|पत्नी)(?=[\s:=\-/]|$)|[\"'\(\)\{\}\[\]\n,;|/]|$)"
             if not evidence["name"]:
@@ -502,7 +519,7 @@ class IdentityResolver:
 
             if not evidence["relative"]:
                 m = re.search(
-                    rf"(?i)(?:[swd]/o|c/o|father(?:\s*name)?|husband(?:\s*name)?|guardian|पिता|पति)[ \t]*[:=\-]?[ \t]*([^\n,;|/]+?){_stop_re}",
+                    rf"(?i)(?<![Kk]/)(?:[swd]/o|c/o|father(?:\s*name)?|husband(?:\s*name)?|guardian|पिता|पति)[ \t]*[:=\-]?[ \t]*([^\n,;|/]+?){_stop_re}",
                     combined_text,
                 )
                 if m:
@@ -510,6 +527,22 @@ class IdentityResolver:
                     low = cand.lower()
                     if cand and low not in ("n/a", "na", "none", "unknown", "self", "स्वयं", "-") and not any(low.startswith(p) for p in DOCTOR_PREFIXES) and not any(c in low for c in CLINICAL_COMPLAINTS):
                         evidence["relative"] = normalize_text(cand)
+
+            # Shared multilingual detector fallback for prose/Hinglish/Hindi/Kannada names and relatives
+            if not evidence["name"] or not evidence["relative"]:
+                for ent in detect_entities(combined_text, policy=self.policy):
+                    cls = classify_entity_context(combined_text, ent, policy=self.policy)
+                    if cls.get("action") != "redact":
+                        continue
+                    etype = cls.get("entity_type")
+                    cand_txt = (cls.get("meta") or {}).get("cand") or cls.get("text", "")
+                    cand_norm = normalize_text(cand_txt.strip(" \"'()-"))
+                    if not cand_norm:
+                        continue
+                    if etype == "PATIENT_NAME" and not evidence["name"]:
+                        evidence["name"] = cand_norm
+                    elif etype == "RELATIVE_NAME" and not evidence["relative"]:
+                        evidence["relative"] = cand_norm
 
             if not evidence["dob"]:
                 m_dob = re.search(

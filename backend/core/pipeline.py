@@ -26,7 +26,15 @@ from backend.detection.multilingual import (
     classify_column,
     is_clinical_complaint,
     is_doctor_name,
+    is_preserved_district,
     is_safe_structured_key,
+)
+from backend.detection.patterns import (
+    ABHA_NUMBER_PATTERN,
+    EMAIL_PATTERN,
+    INSURANCE_ID_PATTERN,
+    MRN_PATTERN,
+    PAN_PATTERN,
 )
 from backend.ingestion.encoding import decode_bytes
 from backend.linkage.resolver import IdentityResolver
@@ -88,32 +96,103 @@ def get_peak_rss_mb() -> float:
     return 0.0
 
 
-def sanitize_relative_path(rel_path: str, file_sha: str) -> Tuple[str, bool]:
-    """Sanitize filename if it contains personal identifiers (names, phones, MRNs).
+def sanitize_relative_path(
+    rel_path: str,
+    file_sha: str,
+    known_names: list[str] | None = None,
+) -> Tuple[str, bool]:
+    """Sanitize filename if it contains personal identifiers (names, phones, MRNs, national IDs).
 
     Returns (safe_relative_path, was_renamed).
     """
     p = Path(rel_path)
     fname = p.name
+    fname_norm = re.sub(r"[_\-]+", " ", fname).casefold()
 
     has_phone = bool(PHONE_IN_FNAME.search(fname))
     has_name = bool(NAME_IN_FNAME.search(fname))
+    if not has_name and known_names:
+        for nm in known_names:
+            toks = [t for t in re.split(r"\s+", nm.strip().casefold()) if len(t) >= 3]
+            if len(toks) >= 2 and all(t in fname_norm for t in toks[:2]):
+                has_name = True
+                break
+            if len(toks) == 1 and len(toks[0]) >= 4 and re.search(rf"(?<![a-z]){re.escape(toks[0])}(?![a-z])", fname_norm):
+                has_name = True
+                break
+
     has_mrn = bool(
-        ("_ds_" in fname.lower() or "nursing_" in fname.lower() or "discharge" in fname.lower())
-        and MRN_IN_FNAME.search(fname)
+        MRN_IN_FNAME.search(fname)
+        or any(len(re.findall(r"\d", m.group(0))) >= 3 for m in MRN_PATTERN.finditer(fname))
+        or any(len(re.findall(r"\d", m.group(0))) >= 3 for m in MRN_PATTERN.finditer(fname_norm))
+    )
+    has_direct_id = bool(
+        ABHA_NUMBER_PATTERN.search(fname)
+        or PAN_PATTERN.search(fname)
+        or EMAIL_PATTERN.search(fname)
+        or INSURANCE_ID_PATTERN.search(fname)
     )
 
-    if not (has_phone or has_name or has_mrn):
+    if not (has_phone or has_name or has_mrn or has_direct_id):
         return rel_path, False
 
     clean_name = fname
     if has_phone:
         clean_name = PHONE_IN_FNAME.sub("report", clean_name)
-    if has_name or has_mrn:
+    if has_name or has_mrn or has_direct_id:
         clean_name = f"doc_{file_sha[:10]}{p.suffix}"
 
     safe_rel = (p.parent / clean_name).as_posix()
     return safe_rel, True
+
+
+_PERSON_NAME_CELL_RE = re.compile(
+    r"^(?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{1,25}){1,2}$"
+)
+
+
+def _infer_unknown_column_categories(
+    header: list[str],
+    rows: list[list[str]],
+    base_cats: list[str | None],
+) -> list[str | None]:
+    """Infer PII categories for unknown/opaque CSV/TSV column headers using cell value distributions."""
+    inferred = list(base_cats)
+    if not rows:
+        return inferred
+    has_pii_or_demo_col = any(
+        c in ("PATIENT_NAME", "PHONE", "AADHAAR", "ABHA", "PAN", "MRN", "DOB", "AGE", "PIN", "RELATIVE_NAME")
+        for c in base_cats
+    )
+    for c_idx, cat in enumerate(inferred):
+        if cat is not None:
+            continue
+        h_low = header[c_idx].strip().lower() if c_idx < len(header) else ""
+        # Never infer clinical/reference columns as person names
+        if any(k in h_low for k in ("diag", "med", "drug", "dose", "dosage", "vital", "lab", "test", "range", "unit", "note", "complaint", "symptom", "hospital", "clinic", "dept", "ward", "doctor", "dr")):
+            continue
+        vals = [str(r[c_idx]).strip() for r in rows[:50] if c_idx < len(r) and str(r[c_idx]).strip()]
+        if not vals:
+            continue
+        # Only infer person names when table has corroborating demographic/PII columns or header hints person/patient
+        hint_pt = any(tok in re.split(r"[_\-\s]+", h_low) for tok in ("pt", "pat", "person", "member", "beneficiary", "client", "cust"))
+        if not (has_pii_or_demo_col or hint_pt):
+            continue
+        person_hits = 0
+        for v in vals:
+            if (
+                any(ch.isdigit() for ch in v)
+                or is_doctor_name(v)
+                or is_clinical_complaint(v)
+                or is_preserved_district(v)
+            ):
+                person_hits = -1
+                break
+            if _PERSON_NAME_CELL_RE.match(v):
+                person_hits += 1
+        if person_hits > 0 and (person_hits / len(vals)) >= 0.6:
+            inferred[c_idx] = "PATIENT_NAME"
+    return inferred
 
 
 class PipelineStats:
@@ -292,12 +371,14 @@ class RakshaPipeline:
 
                     header, rows = reader[0], reader[1:]
 
-                    # Register rows for identity resolution
-                    col_cats = [classify_column(h) for h in header]
+                    # Register rows for identity resolution (with inferred schema for unknown columns)
+                    col_cats = _infer_unknown_column_categories(
+                        header, rows, [classify_column(h) for h in header]
+                    )
                     for i, row in enumerate(rows):
                         rec_id = f"{rel}#row:{i}"
                         row_dict = {
-                            header[c_idx]: row[c_idx]
+                            ("patient_name" if col_cats[c_idx] == "PATIENT_NAME" and classify_column(header[c_idx]) is None else header[c_idx]): row[c_idx]
                             for c_idx in range(min(len(header), len(row)))
                         }
                         self.resolver.register_record(rec_id, text=delimiter.join(row), structured_fields=row_dict)
@@ -306,6 +387,7 @@ class RakshaPipeline:
                         "type": "table",
                         "delimiter": delimiter,
                         "header": header,
+                        "col_cats": col_cats,
                         "rows": rows,
                         "sha": sha,
                         "entry": entry
@@ -390,7 +472,14 @@ class RakshaPipeline:
         for rel, item in parsed_files.items():
             entry = item["entry"]
             sha = item["sha"]
-            safe_rel, was_renamed = sanitize_relative_path(rel, sha)
+            known_names = [
+                nm
+                for rid, ev in self.resolver.record_evidence.items()
+                if (rid == f"{rel}#doc" or rid.startswith(f"{rel}#"))
+                for nm in (ev.get("name"), ev.get("relative"))
+                if nm
+            ]
+            safe_rel, was_renamed = sanitize_relative_path(rel, sha, known_names=known_names)
             out_dest = (san / safe_rel).resolve()
             if not out_dest.is_relative_to(resolved_san):
                 entry.update(output=None, status="quarantined", reason="path_traversal")
@@ -408,7 +497,7 @@ class RakshaPipeline:
                     header = item["header"]
                     rows = item["rows"]
                     delimiter = item["delimiter"]
-                    col_cats = [classify_column(h) for h in header]
+                    col_cats = item.get("col_cats") or [classify_column(h) for h in header]
 
                     # Sanitize header: preserve schema/clinical headers; redact explicit PII headers
                     clean_header = []

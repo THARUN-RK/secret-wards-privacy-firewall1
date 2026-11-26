@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RAKSHA — Secret Wards | Multilingual Privacy Firewall</title>
   <meta name="description" content="Regional Anonymization, Knowledge-preserving Security & Health Analytics. Hybrid 3D Healthcare & Cybersecurity Command Centre for Track 3: Secret Wards.">
+  <meta name="raksha-api-base" content="">
+  <script src="/config.js" onerror="void 0"></script>
   
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -249,6 +251,40 @@
         </div>
       </div>
 
+      <!-- DATASET UPLOAD & SANITIZED DOWNLOAD WORKSPACE -->
+      <div class="glass-panel p-6 rounded-2xl border border-cyan-500/25 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center space-x-2">
+              <i data-lucide="upload-cloud" class="w-5 h-5 text-cyan-400"></i>
+              <span>Upload Healthcare Dataset &amp; Run Privacy Firewall</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Supports CSV, TSV, JSON, FHIR R4 JSON Bundles &amp; TXT (UTF-8, UTF-16, CP1252). Isolated per-session sandbox; raw files purged immediately after processing.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
+            <label class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 rounded-lg cursor-pointer flex items-center space-x-2">
+              <i data-lucide="folder-open" class="w-4 h-4"></i>
+              <span>SELECT FILES</span>
+              <input id="dataset-file-input" type="file" multiple accept=".csv,.tsv,.json,.txt" class="hidden" onchange="handleDatasetSelection()">
+            </label>
+            <button id="upload-run-btn" onclick="uploadAndProcessDataset()" class="px-4 py-2 bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-navy-950 font-bold rounded-lg transition-all shadow-md shadow-cyan-500/20 flex items-center space-x-1.5 cursor-pointer">
+              <i data-lucide="shield-check" class="w-4 h-4"></i>
+              <span>SANITIZE DATASET</span>
+            </button>
+            <a id="download-bundle-btn" href="#" onclick="return downloadSessionBundle(event)" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg flex items-center space-x-1.5">
+              <i data-lucide="archive" class="w-4 h-4"></i>
+              <span>DOWNLOAD ZIP</span>
+            </a>
+          </div>
+        </div>
+        <div id="upload-status-bar" class="text-xs font-mono text-slate-400 bg-navy-900/70 border border-slate-800 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span id="upload-selected-label">No dataset selected. Choose files or click EXECUTE PIPELINE.</span>
+          <span id="upload-session-label" class="text-cyan-400"></span>
+        </div>
+      </div>
+
       <!-- PRIMARY KPI METRIC CARDS -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         
@@ -257,10 +293,10 @@
             <span class="text-xs font-mono font-medium tracking-wider uppercase">Files Processed</span>
             <i data-lucide="files" class="w-4 h-4 text-cyan-400"></i>
           </div>
-          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-files-total">200</div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-files-total">0</div>
           <p class="text-xs text-emerald-400 mt-1 flex items-center space-x-1">
             <i data-lucide="check" class="w-3 h-3"></i>
-            <span id="kpi-files-sanitized">193 Sanitized &bull; 7 Quarantined</span>
+            <span id="kpi-files-sanitized">Awaiting dataset</span>
           </p>
         </div>
 
@@ -269,29 +305,29 @@
             <span class="text-xs font-mono font-medium tracking-wider uppercase">PII Neutralized</span>
             <i data-lucide="shield-alert" class="w-4 h-4 text-teal-400"></i>
           </div>
-          <div class="text-2xl sm:text-3xl font-extrabold text-teal-300 font-mono" id="kpi-identifiers-total">3,410</div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-teal-300 font-mono" id="kpi-identifiers-total">0</div>
           <p class="text-xs text-slate-400 mt-1">Names, Phones, Aadhaar, MRNs</p>
         </div>
 
         <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-violet-500/40 transition-all">
           <div class="flex items-center justify-between text-slate-400 mb-2">
-            <span class="text-xs font-mono font-medium tracking-wider uppercase">Linkage Precision</span>
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">Linked Records</span>
             <i data-lucide="network" class="w-4 h-4 text-violet-400"></i>
           </div>
-          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-linkage-prec">1.00</div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-linked-records">0</div>
           <p class="text-xs text-emerald-400 mt-1 flex items-center space-x-1">
             <i data-lucide="check" class="w-3 h-3"></i>
-            <span>0 False Merges &bull; F0.5: 0.94</span>
+            <span id="kpi-unique-patients">0 Unique Pseudonyms</span>
           </p>
         </div>
 
         <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-cyan-500/40 transition-all">
           <div class="flex items-center justify-between text-slate-400 mb-2">
-            <span class="text-xs font-mono font-medium tracking-wider uppercase">Clinical Kept</span>
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">Generalization &amp; Wall</span>
             <i data-lucide="heart-pulse" class="w-4 h-4 text-cyan-400"></i>
           </div>
-          <div class="text-2xl sm:text-3xl font-extrabold text-cyan-300 font-mono" id="kpi-clinical-kept">97.1%</div>
-          <p class="text-xs text-slate-400 mt-1">4,715 / 4,855 Medical Values</p>
+          <div class="text-2xl sm:text-3xl font-extrabold text-cyan-300 font-mono" id="kpi-records-gen">0</div>
+          <p class="text-xs text-slate-400 mt-1" id="kpi-timing-rss">0.0s &bull; 0.0 MB RSS</p>
         </div>
 
       </div>
@@ -309,7 +345,7 @@
               </h3>
               <p class="text-xs text-slate-400">Verified detections across structured and free text notes</p>
             </div>
-            <span class="text-xs px-2.5 py-1 rounded bg-slate-800 font-mono text-cyan-300">Total: 3,410</span>
+            <span id="entity-total-badge" class="text-xs px-2.5 py-1 rounded bg-slate-800 font-mono text-cyan-300">Total: 0</span>
           </div>
           <div class="h-64 relative flex items-center justify-center">
             <canvas id="entityDoughnutChart"></canvas>
@@ -322,11 +358,11 @@
             <div>
               <h3 class="text-base font-bold text-white flex items-center space-x-2">
                 <i data-lucide="sliders" class="w-4 h-4 text-teal-400"></i>
-                <span>Privacy & Utility Frontier</span>
+                <span>Session Execution Breakdown</span>
               </h3>
-              <p class="text-xs text-slate-400">Benchmark across 6 healthcare privacy dimensions</p>
+              <p class="text-xs text-slate-400">Real-time sanitization, linkage, generalization, and quarantine ratios</p>
             </div>
-            <span class="text-xs px-2.5 py-1 rounded bg-teal-950 text-teal-400 border border-teal-800 font-mono">FRONTIER: OPTIMAL</span>
+            <span id="quarantine-badge" class="text-xs px-2.5 py-1 rounded bg-teal-950 text-teal-400 border border-teal-800 font-mono">QUARANTINED: 0</span>
           </div>
           <div class="h-64 relative flex items-center justify-center">
             <canvas id="privacyRadarChart"></canvas>
@@ -342,7 +378,7 @@
             <i data-lucide="history" class="w-4 h-4 text-violet-400"></i>
             <span>Deterministic Pipeline Execution Log</span>
           </h3>
-          <span class="text-xs font-mono text-slate-400">2 CPUs &bull; 42.5 MB RSS &bull; 5.8s Wall-Clock</span>
+          <span id="execution-summary-meta" class="text-xs font-mono text-slate-400">Waiting for pipeline run</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs font-mono text-slate-300">
@@ -355,41 +391,9 @@
                 <th class="py-2.5 px-4">Status</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/60">
+            <tbody id="pipeline-log-tbody" class="divide-y divide-slate-800/60">
               <tr>
-                <td class="py-2.5 px-4 font-bold text-cyan-400">01. INGESTION</td>
-                <td class="py-2.5 px-4">Multi-Encoding Reader (UTF-8, UTF-16, cp1252)</td>
-                <td class="py-2.5 px-4">200 Files (193 Supported, 7 Quarantined)</td>
-                <td class="py-2.5 px-4">0.68s</td>
-                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-4 font-bold text-teal-400">02. DETECTION</td>
-                <td class="py-2.5 px-4">Trilingual Contextual Engine (En, Deva, Hinglish)</td>
-                <td class="py-2.5 px-4">3,410 PII Elements Classified</td>
-                <td class="py-2.5 px-4">1.94s</td>
-                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-4 font-bold text-violet-400">03. LINKAGE</td>
-                <td class="py-2.5 px-4">Entity Resolver & Disjoint-Set Cluster Guard</td>
-                <td class="py-2.5 px-4">822 Records Linked / 0 False Merges</td>
-                <td class="py-2.5 px-4">0.82s</td>
-                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-4 font-bold text-cyan-400">04. PRIVACY</td>
-                <td class="py-2.5 px-4">Keyed HMAC-SHA256 Pseudonyms & Date Shifting</td>
-                <td class="py-2.5 px-4">PSN-XXXXXX (Crockford Base32)</td>
-                <td class="py-2.5 px-4">0.74s</td>
-                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
-              </tr>
-              <tr>
-                <td class="py-2.5 px-4 font-bold text-teal-400">05. EXPORT</td>
-                <td class="py-2.5 px-4">sanitized/ + report.json + records.jsonl</td>
-                <td class="py-2.5 px-4">100% Contract & Format Conformance</td>
-                <td class="py-2.5 px-4">1.62s</td>
-                <td class="py-2.5 px-4 text-emerald-400">CONTRACT OK</td>
+                <td colspan="5" class="py-4 px-4 text-center text-slate-500">Upload a dataset or execute pipeline to view live execution metrics.</td>
               </tr>
             </tbody>
           </table>
@@ -827,13 +831,17 @@
         </div>
 
         <div class="border-t border-slate-800 pt-4 flex flex-wrap gap-3 font-mono text-xs">
-          <a href="/api/export/report.json" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
-            <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
-            <span>View report.json</span>
+          <a href="#" onclick="return downloadSessionBundle(event)" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg border border-emerald-500/40 flex items-center space-x-2">
+            <i data-lucide="archive" class="w-4 h-4"></i>
+            <span>Download Sanitized Bundle (.zip)</span>
           </a>
-          <a href="/api/export/records.jsonl" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+          <a href="#" onclick="return openSessionExport('report.json', event)" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+            <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
+            <span>Download report.json</span>
+          </a>
+          <a href="#" onclick="return openSessionExport('records.jsonl', event)" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
             <i data-lucide="file-text" class="w-4 h-4 text-teal-400"></i>
-            <span>View records.jsonl</span>
+            <span>Download records.jsonl</span>
           </a>
         </div>
       </div>
@@ -1002,9 +1010,9 @@
         entityChartInstance = new Chart(ctxDoughnut, {
           type: 'doughnut',
           data: {
-            labels: ['Patient Names', 'Hospital MRN', 'Phones', 'Relatives', 'PIN Codes', 'Aadhaar / ABHA', 'Other'],
+            labels: ['Awaiting Dataset'],
             datasets: [{
-              data: [862, 850, 308, 170, 136, 117, 967],
+              data: [0],
               backgroundColor: ['#22d3ee', '#14b8a6', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#64748b'],
               borderWidth: 0
             }]
@@ -1019,16 +1027,16 @@
         });
       }
 
-      // Privacy Radar Chart
+      // Session Execution Breakdown Chart (populated dynamically from /api/metrics)
       const ctxRadar = document.getElementById('privacyRadarChart');
       if (ctxRadar) {
-        new Chart(ctxRadar, {
+        executionChartInstance = new Chart(ctxRadar, {
           type: 'radar',
           data: {
-            labels: ['Linkage Precision', 'Clinical Preservation', 'Direct ID Protection', 'Date Interval Integrity', 'Canary Defense', 'Quarantine Safety'],
+            labels: ['Sanitized %', 'Linked %', 'Generalized %', 'Quarantine Safety', 'Zero Secret Leak', 'Offline CPU'],
             datasets: [{
-              label: 'RAKSHA Firewall Score',
-              data: [100, 96.6, 100, 100, 100, 100],
+              label: 'Live Session Score',
+              data: [0, 0, 0, 100, 100, 100],
               borderColor: '#22d3ee',
               backgroundColor: 'rgba(34, 211, 238, 0.2)',
               borderWidth: 2,
@@ -1057,30 +1065,214 @@
     }
 
     let entityChartInstance = null;
+    let executionChartInstance = null;
     let cachedFiles = [];
+
+    function getApiBase() {
+      const meta = document.querySelector('meta[name="raksha-api-base"]')?.getAttribute('content') || '';
+      const raw = (window.RAKSHA_API_BASE || meta || '').trim();
+      return raw.replace(/\/+$/, '');
+    }
+
+    function apiUrl(path) {
+      return `${getApiBase()}${path}`;
+    }
+
+    function getSessionId() {
+      return sessionStorage.getItem('raksha_session_id') || '';
+    }
+
+    function setSessionId(sid) {
+      if (sid) {
+        sessionStorage.setItem('raksha_session_id', sid);
+        const lbl = document.getElementById('upload-session-label');
+        if (lbl) lbl.innerText = `Session: ${sid.slice(0, 12)}...`;
+        const dlBtn = document.getElementById('download-bundle-btn');
+        if (dlBtn) dlBtn.classList.remove('hidden');
+      }
+    }
+
+    function withSessionQuery(path) {
+      const sid = getSessionId();
+      if (!sid) return apiUrl(path);
+      const sep = path.includes('?') ? '&' : '?';
+      return apiUrl(`${path}${sep}session_id=${encodeURIComponent(sid)}`);
+    }
+
+    function handleDatasetSelection() {
+      const input = document.getElementById('dataset-file-input');
+      const label = document.getElementById('upload-selected-label');
+      if (!input || !label) return;
+      const files = Array.from(input.files || []);
+      if (!files.length) {
+        label.innerText = 'No dataset selected. Choose files or click EXECUTE PIPELINE.';
+        return;
+      }
+      const totalKb = Math.round(files.reduce((acc, f) => acc + f.size, 0) / 1024);
+      label.innerText = `${files.length} file(s) staged (${totalKb.toLocaleString()} KB) — ready to sanitize.`;
+    }
+
+    async function uploadAndProcessDataset() {
+      const input = document.getElementById('dataset-file-input');
+      const btn = document.getElementById('upload-run-btn');
+      const label = document.getElementById('upload-selected-label');
+      const files = Array.from(input?.files || []);
+      if (!files.length) {
+        if (label) label.innerText = 'Please select one or more CSV, TSV, JSON, or TXT files first.';
+        return;
+      }
+
+      const form = new FormData();
+      files.forEach(f => form.append('files', f));
+      const origHtml = btn.innerHTML;
+      btn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> SANITIZING...`;
+
+      try {
+        const res = await fetch(withSessionQuery('/api/upload'), {
+          method: 'POST',
+          body: form
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (label) label.innerText = `Upload failed: ${data.detail || data.error || res.statusText}`;
+          return;
+        }
+        if (data.session_id) setSessionId(data.session_id);
+        const cnts = data.report?.counts || {};
+        if (label) {
+          label.innerText = `Processed ${cnts.files_total ?? files.length} file(s): ${cnts.files_sanitized ?? 0} sanitized, ${cnts.files_quarantined ?? 0} quarantined.`;
+        }
+        await fetchStatus();
+        await loadFileList();
+      } catch (err) {
+        if (label) label.innerText = 'Upload failed: could not reach RAKSHA API server.';
+      } finally {
+        btn.innerHTML = origHtml;
+        lucide.createIcons();
+      }
+    }
+
+    function downloadSessionBundle(e) {
+      if (e) e.preventDefault();
+      const sid = getSessionId();
+      if (!sid) {
+        alert('Upload or run a pipeline session first to download sanitized outputs.');
+        return false;
+      }
+      window.location.href = withSessionQuery('/api/download/bundle');
+      return false;
+    }
+
+    function openSessionExport(name, e) {
+      if (e) e.preventDefault();
+      const sid = getSessionId();
+      if (!sid) {
+        alert('Upload or run a pipeline session first.');
+        return false;
+      }
+      window.open(withSessionQuery(`/api/export/${name}`), '_blank');
+      return false;
+    }
+
+    function renderExecutionLog(data) {
+      const tbody = document.getElementById('pipeline-log-tbody');
+      const metaEl = document.getElementById('execution-summary-meta');
+      if (!tbody) return;
+      if (!data || !data.has_results) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-4 px-4 text-center text-slate-500">Upload a dataset or execute pipeline to view live execution metrics.</td></tr>';
+        if (metaEl) metaEl.innerText = 'Waiting for pipeline run';
+        return;
+      }
+      const secs = Number(data.timing?.seconds || 0).toFixed(2);
+      const rss = Number(data.resources?.peak_rss_mb || 0).toFixed(1);
+      if (metaEl) metaEl.innerText = `CPU-Only • ${rss} MB RSS • ${secs}s Wall-Clock`;
+      const qReasons = Object.entries(data.quarantine_reasons || {}).map(([k, v]) => `${k}:${v}`).join(', ');
+      tbody.innerHTML = `
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-cyan-400">01. INGESTION</td>
+          <td class="py-2.5 px-4">Multi-Encoding Reader (UTF-8, UTF-16, CP1252)</td>
+          <td class="py-2.5 px-4">${data.files_total} Files (${data.files_sanitized} Sanitized, ${data.files_quarantined} Quarantined${qReasons ? ' — ' + qReasons : ''})</td>
+          <td class="py-2.5 px-4">${secs}s total</td>
+          <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-teal-400">02. DETECTION</td>
+          <td class="py-2.5 px-4">Multilingual Contextual Engine (EN, HI, HG, KN)</td>
+          <td class="py-2.5 px-4">${(data.identifiers_detected || 0).toLocaleString()} PII Elements Neutralized</td>
+          <td class="py-2.5 px-4">—</td>
+          <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-violet-400">03. LINKAGE</td>
+          <td class="py-2.5 px-4">Entity Resolver &amp; Union-Find Cluster Guard</td>
+          <td class="py-2.5 px-4">${data.records_linked} / ${data.records_processed} Records Linked (${data.unique_patients} Pseudonyms)</td>
+          <td class="py-2.5 px-4">—</td>
+          <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-cyan-400">04. PRIVACY</td>
+          <td class="py-2.5 px-4">HMAC-SHA256 Pseudonyms, Date Shift &amp; Generalization</td>
+          <td class="py-2.5 px-4">${data.records_generalized} Generalized, ${data.records_suppressed} Suppressed</td>
+          <td class="py-2.5 px-4">—</td>
+          <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-teal-400">05. EXPORT</td>
+          <td class="py-2.5 px-4">Isolated Session sanitized/ + report.json + records.jsonl</td>
+          <td class="py-2.5 px-4">Second-Pass Residual PII Gate Active</td>
+          <td class="py-2.5 px-4">${secs}s</td>
+          <td class="py-2.5 px-4 text-emerald-400">CONTRACT OK</td>
+        </tr>
+      `;
+    }
 
     // 4. API Interactions
     async function fetchStatus() {
       try {
-        const res = await fetch('/api/metrics');
+        const res = await fetch(withSessionQuery('/api/metrics'));
         if (!res.ok) return;
         const data = await res.json();
         const elTotal = document.getElementById('kpi-files-total');
         const elSan = document.getElementById('kpi-files-sanitized');
         const elIdent = document.getElementById('kpi-identifiers-total');
-        if (elTotal) elTotal.innerText = data.files_total ?? 0;
-        if (elSan) elSan.innerText = `${data.files_sanitized ?? 0} Sanitized • ${data.files_quarantined ?? 0} Quarantined`;
-        if (elIdent) elIdent.innerText = (data.identifiers_detected ?? 0).toLocaleString();
+        const elLinked = document.getElementById('kpi-linked-records');
+        const elUniq = document.getElementById('kpi-unique-patients');
+        const elGen = document.getElementById('kpi-records-gen');
+        const elTime = document.getElementById('kpi-timing-rss');
+        const elBadgeTotal = document.getElementById('entity-total-badge');
+        const elQuarBadge = document.getElementById('quarantine-badge');
 
-        // Dynamically update Entity Doughnut Chart from real backend counts
+        if (elTotal) elTotal.innerText = data.files_total ?? 0;
+        if (elSan) {
+          elSan.innerText = data.has_results
+            ? `${data.files_sanitized ?? 0} Sanitized • ${data.files_quarantined ?? 0} Quarantined`
+            : 'Awaiting dataset';
+        }
+        if (elIdent) elIdent.innerText = (data.identifiers_detected ?? 0).toLocaleString();
+        if (elLinked) elLinked.innerText = (data.records_linked ?? 0).toLocaleString();
+        if (elUniq) elUniq.innerText = `${data.unique_patients ?? 0} Unique Pseudonyms`;
+        if (elGen) elGen.innerText = (data.records_generalized ?? 0).toLocaleString();
+        if (elTime) elTime.innerText = `${Number(data.timing?.seconds || 0).toFixed(2)}s • ${Number(data.resources?.peak_rss_mb || 0).toFixed(1)} MB RSS`;
+        if (elBadgeTotal) elBadgeTotal.innerText = `Total: ${(data.identifiers_detected ?? 0).toLocaleString()}`;
+        if (elQuarBadge) elQuarBadge.innerText = `QUARANTINED: ${data.files_quarantined ?? 0}`;
+
+        renderExecutionLog(data);
+
         if (entityChartInstance && data.entities && Object.keys(data.entities).length > 0) {
           const entries = Object.entries(data.entities).sort((a, b) => b[1] - a[1]);
           entityChartInstance.data.labels = entries.map(e => e[0]);
           entityChartInstance.data.datasets[0].data = entries.map(e => e[1]);
           entityChartInstance.update();
         }
+        if (executionChartInstance && data.has_results) {
+          const sanPct = data.files_total ? Math.round((data.files_sanitized / data.files_total) * 100) : 0;
+          const linkPct = data.records_processed ? Math.round((data.records_linked / data.records_processed) * 100) : 0;
+          const genPct = data.records_processed ? Math.min(100, Math.round((data.records_generalized / data.records_processed) * 100)) : 0;
+          executionChartInstance.data.datasets[0].data = [sanPct, linkPct, genPct, 100, 100, 100];
+          executionChartInstance.update();
+        }
       } catch (e) {
-        console.log('Metrics poll fallback: running in standalone mode');
+        console.log('Metrics poll fallback:', e);
       }
     }
 
@@ -1088,20 +1280,23 @@
       const btn = document.getElementById('trigger-process-btn');
       btn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> PROCESSING...`;
       try {
-        const res = await fetch('/api/process', {
+        const res = await fetch(apiUrl('/api/process'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({})
+          body: JSON.stringify({ session_id: getSessionId() || undefined })
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          btn.innerHTML = `<span>${err.error || 'ERROR'}</span>`;
+          alert(err.detail || err.error || 'Use SELECT FILES + SANITIZE DATASET to upload files.');
+          btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>EXECUTE PIPELINE</span>`;
+          lucide.createIcons();
           return;
         }
-        // Poll /api/status until job finishes
+        const started = await res.json();
+        if (started.session_id) setSessionId(started.session_id);
         const poll = setInterval(async () => {
           try {
-            const st = await fetch('/api/status').then(r => r.json());
+            const st = await fetch(withSessionQuery('/api/status')).then(r => r.json());
             const job = st.current_job;
             if (!job || job.status !== 'running') {
               clearInterval(poll);
@@ -1133,7 +1328,10 @@
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-navy-800/50';
         const outCol = f.output
-          ? `<button onclick="previewSanitizedFile('${f.output}')" class="text-left text-cyan-300 hover:underline cursor-pointer">${f.output}</button>`
+          ? `<div class="flex items-center space-x-3">
+               <button onclick="previewSanitizedFile('${f.output}')" class="text-left text-cyan-300 hover:underline cursor-pointer">${f.output}</button>
+               <a href="${withSessionQuery('/api/download/file?file=' + encodeURIComponent(f.output))}" class="text-[11px] px-2 py-0.5 rounded bg-navy-800 border border-slate-700 text-teal-300 hover:border-teal-400">Download</a>
+             </div>`
           : `<span class="text-amber-400">Quarantined (${f.reason || 'unsafe'})</span>`;
         tr.innerHTML = `
           <td class="py-2 px-3 text-cyan-400">${(f.input_sha256 || '').slice(0, 16)}...</td>
@@ -1146,7 +1344,7 @@
 
     async function loadFileList() {
       try {
-        const res = await fetch('/api/files');
+        const res = await fetch(withSessionQuery('/api/files'));
         if (res.ok) {
           const data = await res.json();
           cachedFiles = data.files || [];
@@ -1179,9 +1377,9 @@
       content.innerText = 'Loading...';
       box.classList.remove('hidden');
       try {
-        const res = await fetch(`/api/file-preview?file=${encodeURIComponent(relPath)}`);
+        const res = await fetch(withSessionQuery(`/api/file-preview?file=${encodeURIComponent(relPath)}`));
         const data = await res.json();
-        content.innerText = data.sanitized_preview || data.error || 'Unavailable';
+        content.innerText = data.sanitized_preview || data.error || data.detail || 'Unavailable';
       } catch (e) {
         content.innerText = 'Backend unavailable in standalone mode.';
       }
@@ -1192,7 +1390,7 @@
       const outEl = document.getElementById('live-detection-output');
       outEl.innerText = 'Running RAKSHA DetectionEngine...';
       try {
-        const res = await fetch('/api/detect', {
+        const res = await fetch(apiUrl('/api/detect'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: val })
@@ -1204,12 +1402,12 @@
           return;
         }
       } catch (e) {}
-      outEl.innerText = 'Live detection requires the local Python backend (python backend/server.py --port 8080).';
+      outEl.innerText = 'Live detection requires the RAKSHA Python backend.';
     }
 
     async function loadPolicySettings() {
       try {
-        const res = await fetch('/api/policy');
+        const res = await fetch(apiUrl('/api/policy'));
         if (res.ok) {
           const p = await res.json();
           if (p.age_band_years) document.getElementById('setting-age-band').value = p.age_band_years;
@@ -1223,7 +1421,7 @@
       const dateShift = parseInt(document.getElementById('setting-date-shift').value, 10);
       const statusEl = document.getElementById('policy-save-status');
       try {
-        const res = await fetch('/api/policy', {
+        const res = await fetch(apiUrl('/api/policy'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ age_band_years: ageBand, date_shift_max_days: dateShift })
@@ -1232,7 +1430,7 @@
         if (res.ok) {
           if (statusEl) statusEl.innerText = `Saved to config/policy.yaml: Age Band=${data.policy.age_band_years}, Max Date Shift=${data.policy.date_shift_max_days}`;
         } else {
-          if (statusEl) statusEl.innerText = `Error: ${data.error || 'Failed to save policy'}`;
+          if (statusEl) statusEl.innerText = `Error: ${data.detail || data.error || 'Failed to save policy'}`;
         }
       } catch (e) {
         if (statusEl) statusEl.innerText = 'Backend unavailable in standalone mode.';
@@ -1244,6 +1442,7 @@
       lucide.createIcons();
       initThreeHero();
       initCharts();
+      if (getSessionId()) setSessionId(getSessionId());
       fetchStatus();
       loadFileList();
       loadPolicySettings();

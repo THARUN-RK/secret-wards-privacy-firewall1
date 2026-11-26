@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "outputDirectory": "frontend",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://raksha-privacy-firewall-api.onrender.com/api/$1"
+    },
+    {
+      "source": "/health",
+      "destination": "https://raksha-privacy-firewall-api.onrender.com/health"
+    }
+  ]
+}

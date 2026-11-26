@@ -32,7 +32,13 @@ from backend.detection.patterns import (
     MRN_PATTERN,
     PAN_PATTERN,
     PATIENT_PREFIX_PATTERN,
+    PROSE_PATIENT_HI_PATTERN,
+    PROSE_PATIENT_KN_PATTERN,
     PROSE_PATIENT_NAME_PATTERN,
+    PROSE_REL_EN_PATTERN,
+    PROSE_REL_HINGLISH_PATTERN,
+    PROSE_REL_HI_PATTERN,
+    PROSE_REL_KN_PATTERN,
     NOTE_FOR_PATTERN,
     PHONE_PATTERN,
     PIN_PATTERN,
@@ -235,10 +241,31 @@ def is_safe_structured_key(key: str) -> bool:
     return False
 
 
+_DOCTOR_PREFIX_ALL = tuple(dict.fromkeys([
+    *DOCTOR_PREFIXES,
+    "dr.", "dr ", "doctor ", "डॉ.", "डॉ ", "डॉक्टर ", "चिकित्सक ",
+    "ಡಾ.", "ಡಾ ", "ಡಾಕ್ಟರ್ ", "ವೈದ್ಯರು ",
+]))
+_DOCTOR_FIRST_TOKENS = {
+    "dr", "doctor", "डॉ", "डॉक्टर", "चिकित्सक", "ಡಾ", "ಡಾಕ್ಟರ್", "ವೈದ್ಯರು",
+}
+_DOCTOR_PRE_WINDOW_RE = re.compile(
+    r"(?:^|[\s,(])(?:dr\.?|doctor|डॉ\.?|डॉक्टर|चिकित्सक|ಡಾ\.?|ಡಾಕ್ಟರ್|ವೈದ್ಯರು)[ \t.:=\-]*$",
+    re.IGNORECASE,
+)
+
+
 def is_doctor_name(text: str) -> bool:
     """Check if the text represents a doctor's name which must be preserved."""
     norm = text.strip().lower()
-    return any(norm.startswith(p) for p in DOCTOR_PREFIXES)
+    if norm.startswith(("dr.", "डॉ.", "ಡಾ.")):
+        return True
+    return any(
+        norm == p.strip()
+        or norm.startswith(p.strip() + " ")
+        or norm.startswith(p.strip() + "\t")
+        for p in _DOCTOR_PREFIX_ALL
+    )
 
 
 def is_clinical_complaint(text: str) -> bool:
@@ -254,13 +281,12 @@ def is_preserved_district(text: str) -> bool:
 
 
 # Narrative & contextual patterns (use [ \t] so single-line name rules never span newlines)
+# Case-sensitive on name tokens so lowercase Hinglish connectors (e.g. "ke" in "Shahid ke bhai") never merge
 HONORIFIC_SUFFIX_RE = re.compile(
-    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?)[ \t]*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
-    re.I
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?)[ \t]*(?i:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b"
 )
 ATTENDANT_POSSESSIVE_RE = re.compile(
-    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?[ \t]+)?[A-Z][a-z]+)'s[ \t]*(?:attendant|relative|family|guardian)\b",
-    re.I
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?[ \t]+)?(?!(?:Patient|Her|His|Their)\b)[A-Z][a-z]+)'s[ \t]+(?i:attendant|relative|family|guardian)\b"
 )
 NOTE_HEADER_REL_RE = re.compile(
     r"(?m)^((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?[ \t]+)?[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?),[ \t]*([WSDC]/o)[ \t]+([A-Za-z \t]+?),"
@@ -282,7 +308,7 @@ HINDI_COMPLAINT_REPEAT = re.compile(
     r"([^\n\t]+?)[ \t]*को[ \t]*(\d+[ \t]*दिन[ \t]*से)"
 )
 HINDI_NAME_PREFIX = re.compile(
-    r"(?:नाम|मरीज):[ \t]*([^\n\t]+?)(?=[ \t]+आयु|\n|$)"
+    r"(?:नाम|मरीज):[ \t]*([^\n\t\u0964\u0965]+?)(?=[ \t]+आयु|[\u0964\u0965]|\n|$)"
 )
 HINDI_VILLAGE_PREFIX = re.compile(
     r"(?:ग्राम|गाँव):[ \t]*([^\n\t]+)"
@@ -322,8 +348,7 @@ MOHALLA_PATTERN = re.compile(
 
 # Hinglish informal name reference: "Brijesh babu", "Zainab amma", "Mohd. Shahid sahab", etc.
 HINGLISH_INFORMAL_NAME_RE = re.compile(
-    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]{2,15})\s+(babu|amma|bhai|bhaiya|didi|behenji|behen|sahab|sahib|chacha|mausi|tai|bibi)\b",
-    re.I
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]{2,15})\s+(?i:babu|amma|bhai|bhaiya|didi|behenji|behen|sahab|sahib|chacha|mausi|tai|bibi)\b"
 )
 
 # Patient name followed by postposition and vitals: "Dinesh ka BP", "Mohd. Shahid ka BP"
@@ -346,9 +371,154 @@ AGED_RE = re.compile(r"(?i)\b(aged[ \t]+)(\d{1,3})\b")
 
 _INDIC_DOCTOR_STOP_TOKENS = {
     "ने", "को", "के", "का", "की", "से", "में", "पर", "और", "द्वारा",
-    "ने", "देखा", "किया", "परामर्श", "ಜ್ವರ", "ಪರೀಕ್ಷಿಸಿದರು", "ನೋಡಿದರು",
-    "ಅವರು", "ಗೆ", "ಮತ್ತು",
+    "देखा", "किया", "परामर्श", "दिया", "दी", "लिखा", "लिखी", "बताया",
+    "दवा", "दवाई", "औषधि", "औषधी", "इलाज", "मरीज", "मरीज़", "रोगी",
+    "पिता", "पिताजी", "माता", "माताजी", "माँ", "बेटा", "बेटी", "पति", "पत्नी", "भाई", "बहन",
+    "ಜ್ವರ", "ಪರೀಕ್ಷಿಸಿದರು", "ನೋಡಿದರು", "ನೀಡಿದರು", "ಕೊಟ್ಟರು", "ಹೇಳಿದರು", "ತಿಳಿಸಿದರು",
+    "ಔಷಧಿ", "ಔಷಧ", "ಚಿಕಿತ್ಸೆ", "ರೋಗಿ", "ರೋಗಿಯ", "ರೋಗಿಯನ್ನು",
+    "ಅವರು", "ಅವರಿಗೆ", "ಅವರೊಂದಿಗೆ", "ಗೆ", "ಮತ್ತು",
+    "ತಂದೆ", "ಅಪ್ಪ", "ತಾಯಿ", "ಅಮ್ಮ", "ಮಗ", "ಮಗಳು", "ಗಂಡ", "ಹೆಂಡತಿ", "ಪತ್ನಿ",
+    "ಅಣ್ಣ", "ತಮ್ಮ", "ಅಕ್ಕ", "ತಂಗಿ", "ಸಹೋದರ", "ಸಹೋದರಿ", "ಪೋಷಕರು", "ಪಾಲಕರು",
 }
+
+_EN_REL_STOP_TOKENS = (
+    PROSE_NON_NAME_WORDS
+    | CLINICAL_COMPLAINTS
+    | DOSAGE_FREQUENCY_TERMS
+    | {
+        "father", "mother", "son", "daughter", "husband", "wife",
+        "brother", "sister", "guardian", "attendant", "caregiver",
+        "pita", "pitaji", "mata", "mataji", "mummy", "papa", "bhai", "bhaiya",
+        "behen", "bahan", "beta", "beti", "pati", "patni", "maa", "baap",
+        "naam", "ke", "ki", "ka", "ne", "ko", "se", "me", "mein", "par",
+        "hai", "hain", "tha", "the", "thi", "aaye", "aayi", "gaye", "gayi",
+        "saath", "bole", "boli", "kaha", "bataya", "diya", "liya", "pata",
+        "nahi", "nhi", "nai", "maloom", "likha", "gyat", "koi", "kuch", "kaun",
+        "mareez", "mariz", "rogi", "bimar", "bukhar", "dard", "khansi", "dawa", "dawai",
+        "her", "his", "their", "our", "my", "your", "who", "whom", "whose",
+        "which", "with", "without", "from", "into", "onto", "upon", "about",
+        "after", "before", "during", "under", "over", "near", "beside",
+        "at", "by", "for", "in", "of", "on", "to", "and", "or", "but", "nor",
+        "is", "are", "was", "were", "be", "been", "being", "had", "has", "have",
+        "do", "does", "did", "can", "could", "may", "might", "must", "shall",
+        "should", "will", "would", "accompanied", "arrived", "visited", "came",
+        "brought", "went", "reported", "complained", "works", "lives", "stays",
+        "waits", "gave", "took", "asked", "told", "said", "signed", "consented",
+        "refused", "died", "passed", "expired", "stated", "mentioned", "confirmed",
+        "denied", "present", "absent", "alive", "deceased", "healthy", "unknown",
+        "nil", "none", "na", "self", "home", "room", "ward", "bed", "floor",
+        "shift", "law", "prescribed", "reviewed", "examined", "attended", "met",
+        "dr", "doctor",
+    }
+)
+
+_HI_REL_STOP_TOKENS = {
+    "ने", "को", "के", "का", "की", "से", "में", "पर", "तक", "द्वारा", "लिए",
+    "साथ", "पास", "बिना", "अलावा", "और", "तथा", "एवं", "या", "परंतु", "लेकिन",
+    "क्योंकि", "कि", "जो", "यह", "वह", "ये", "वे", "इस", "उस", "इन", "उन",
+    "उनका", "उनकी", "उनके", "उसका", "उसकी", "उसके", "इसका", "इनका",
+    "मेरा", "मेरी", "मेरे", "अपना", "अपनी", "अपने", "स्वयं", "खुद", "यहाँ", "वहाँ",
+    "बाहर", "अंदर", "आगे", "पीछे", "यही", "वही",
+    "है", "हैं", "था", "थे", "थी", "थीं", "हुआ", "हुई", "हुए", "हो", "होता",
+    "होती", "होते", "कर", "करते", "करती", "किया", "गया", "गई", "गए", "आए",
+    "आई", "आईं", "आया", "आयी", "लेकर", "लाए", "लाई", "बोले", "बोली", "कहा",
+    "कही", "बताया", "बताई", "दिया", "दी", "दिए", "लिया", "ली", "देखा", "देखी",
+    "मिला", "मिली", "मिले", "भेंट", "रहते", "रहती", "रहे", "रही", "पहुंचे",
+    "पहुंची", "चले", "सकते", "चाहिए", "नहीं", "ना", "मत", "भी", "ही", "तो",
+    "अभी", "कल", "आज", "पहले", "बाद", "दौरान", "अनुसार",
+    "अस्पताल", "क्लिनिक", "वार्ड", "मरीज", "मरीज़", "रोगी", "डॉ", "डॉ.", "डॉक्टर",
+    "चिकित्सक", "नर्स", "दवा", "दवाई", "औषधि", "औषधी", "इलाज", "उपचार",
+    "जांच", "जाँच", "रिपोर्ट", "सहमति", "हस्ताक्षर", "सलाह", "नाम", "उम्र",
+    "आयु", "पता", "मोबाइल", "फोन", "नंबर", "अज्ञात", "उपलब्ध", "मालूम", "कोई",
+    "अन्य", "पिता", "पिताजी", "माता", "माताजी", "माँ", "बेटा", "बेटे", "बेटी",
+    "पति", "पत्नी", "भाई", "बहन", "पुत्र", "पुत्री", "अभिभावक", "रिश्तेदार", "देखभालकर्ता",
+    "बुखार", "दर्द", "खांसी", "उल्टी", "दस्त", "चक्कर", "कमजोरी", "सूजन",
+    "खुजली", "घबराहट", "मधुमेह", "रक्तचाप", "शुगर", "सुगर", "बीपी", "पल्स",
+    "दिन", "हफ्ते", "सप्ताह", "महीने", "साल", "वर्ष",
+    "रोग", "बीमारी", "लक्षण", "शिकायत", "परीक्षण", "भर्ती", "छुट्टी",
+    "पुरुष", "महिला", "बच्चा", "गंभीर", "सामान्य", "स्थिर", "तबीयत",
+    "हालत", "स्थिति", "सर्जरी", "ऑपरेशन", "गोली", "दवाइयां", "सुबह", "शाम", "रात", "दोपहर",
+}
+
+_KN_REL_STOP_TOKENS = {
+    "ಮತ್ತು", "ಅಥವಾ", "ಆದರೆ", "ಜೊತೆ", "ಜೊತೆಗೆ", "ಸಹ", "ಕೂಡ", "ಇಲ್ಲಿ", "ಅಲ್ಲಿ",
+    "ಹೊರಗೆ", "ಒಳಗೆ", "ಮೇಲೆ", "ಕೆಳಗೆ", "ಮುಂದೆ", "ಹಿಂದೆ", "ಎಂದು", "ಅಂತ", "ಆಗಿ",
+    "ಇದೆ", "ಇವೆ", "ಇತ್ತು", "ಇಲ್ಲ", "ಅಲ್ಲ", "ಆಗಿದೆ", "ಆದರು", "ಹಾಗೂ", "ಬಗ್ಗೆ",
+    "ಕುರಿತು", "ಸಲುವಾಗಿ", "ಕಾರಣ", "ಮೂಲಕ", "ಗೆ", "ನಲ್ಲಿ", "ಇಂದ", "ಗೆಂದು",
+    "ಅವರು", "ಅವರಿಗೆ", "ಅವರನ್ನು", "ಅವರೊಂದಿಗೆ", "ಅವರ", "ಇವರು", "ಇವರಿಗೆ", "ಇವರನ್ನು",
+    "ಅವನು", "ಅವನಿಗೆ", "ಅವನನ್ನು", "ಅವಳು", "ಅವಳಿಗೆ", "ಅವಳನ್ನು", "ನಾನು", "ನನ್ನ",
+    "ನಮ್ಮ", "ತಮ್ಮ", "ಯಾವುದೇ", "ಯಾರು", "ಎಲ್ಲರೂ",
+    "ಬಂದರು", "ಬಂದಿದ್ದಾರೆ", "ಬಂದಿರುತ್ತಾರೆ", "ಬಂದಿತ್ತು", "ಬಂದು", "ಹೋದರು",
+    "ಭೇಟಿಯಾದರು", "ಭೇಟಿ", "ತಿಳಿಸಿದರು", "ಹೇಳಿದರು", "ಮಾತನಾಡಿದರು", "ನೀಡಿದರು",
+    "ಕೊಟ್ಟರು", "ತಂದರು", "ಕರೆತಂದರು", "ಪರೀಕ್ಷಿಸಿದರು", "ನೋಡಿದರು", "ದಾಖಲಿಸಲಾಗಿದೆ",
+    "ದಾಖಲಾದರು", "ಸಹಿ", "ಒಪ್ಪಿಗೆ", "ಸಹಾಯ", "ಬಳಲುತ್ತಿದ್ದಾರೆ", "ಹೊಂದಿದ್ದಾರೆ",
+    "ನೀಡಲಾಗಿದೆ", "ಕೊಡಲಾಗಿದೆ", "ತೆಗೆದುಕೊಳ್ಳುತ್ತಿದ್ದಾರೆ", "ಗುರುತಿಸಲಾಗಿದೆ",
+    "ಆಸ್ಪತ್ರೆ", "ಆಸ್ಪತ್ರೆಗೆ", "ಆಸ್ಪತ್ರೆಯಲ್ಲಿ", "ಕ್ಲಿನಿಕ್", "ವಾರ್ಡ್",
+    "ರೋಗಿ", "ರೋಗಿಯ", "ರೋಗಿಯು", "ರೋಗಿಗೆ", "ರೋಗಿಯನ್ನು",
+    "ಡಾ", "ಡಾ.", "ಡಾಕ್ಟರ್", "ವೈದ್ಯರು", "ವೈದ್ಯರನ್ನು", "ವೈದ್ಯರಿಗೆ", "ವೈದ್ಯರೊಂದಿಗೆ", "ವೈದ್ಯರ", "ವೈದ್ಯರಿಂದ",
+    "ನರ್ಸ್", "ಸಿಬ್ಬಂದಿ", "ಔಷಧಿ", "ಔಷಧ", "ಮಾತ್ರೆ", "ಚಿಕಿತ್ಸೆ", "ಚಿಕಿತ್ಸೆಗೆ", "ಪರೀಕ್ಷೆ", "ವರದಿ", "ವಿವರ",
+    "ಹೆಸರು", "ವಯಸ್ಸು", "ಲಿಂಗ", "ಪುರುಷ", "ಮಹಿಳೆ", "ಸ್ಥಿತಿ", "ಸಾಮಾನ್ಯ", "ಸ್ಥಿರ", "ಗಂಭೀರ", "ತೀವ್ರ", "ಸೌಮ್ಯ",
+    "ವಿಳಾಸ", "ಮೊಬೈಲ್", "ಫೋನ್", "ಸಂಖ್ಯೆ",
+    "ತಿಳಿದಿಲ್ಲ", "ಗೊತ್ತಿಲ್ಲ", "ಅಜ್ಞಾತ", "ಲಭ್ಯವಿಲ್ಲ", "ಮನೆ", "ಹಳ್ಳಿ", "ಊರು",
+    "ಜ್ವರ", "ಕೆಮ್ಮು", "ನೋವು", "ತಲೆನೋವು", "ವಾಂತಿ", "ಮಧುಮೇಹ", "ರಕ್ತದೊತ್ತಡ",
+    "ಶುಗರ್", "ಬಿಪಿ", "ಪಲ್ಸ್", "ದಿನ", "ವಾರ", "ತಿಂಗಳು", "ವರ್ಷ", "ರಕ್ತ", "ಒತ್ತಡ", "ಸಕ್ಕರೆ",
+    "ತಪಾಸಣೆ", "ದಾಖಲು", "ಸಹಿತ", "ನಂತರ", "ಮುಂಚೆ", "ಬೆಳಿಗ್ಗೆ", "ಸಂಜೆ", "ರಾತ್ರಿ", "ಇಂದು", "ನಿನ್ನೆ", "ನಾಳೆ",
+    "ಕಾಯಿಲೆ", "ಸೋಂಕು", "ಅಲರ್ಜಿ", "ಗಾಯ", "ಶಸ್ತ್ರಚಿಕಿತ್ಸೆ", "ಲಕ್ಷಣ", "ರೋಗಲಕ್ಷಣ",
+    "ತಂದೆ", "ಅಪ್ಪ", "ಅಪ್ಪನ", "ತಂದೆಯ", "ತಾಯಿ", "ಅಮ್ಮ", "ತಾಯಿಯ",
+    "ಮಗ", "ಮಗಳು", "ಮಗಳ", "ಗಂಡ", "ಹೆಂಡತಿ", "ಪತ್ನಿ", "ಅಣ್ಣ", "ತಮ್ಮ", "ಅಕ್ಕ", "ತಂಗಿ",
+    "ಸಹೋದರ", "ಸಹೋದರಿ", "ಪೋಷಕರು", "ಪಾಲಕರು", "ಸಂಬಂಧಿಕರು", "ಆರೈಕೆದಾರರು",
+    "ಬಂದವರು", "ಜೊತೆಯಾಗಿ",
+}
+
+_KN_REL_STOP_PREFIXES = (
+    "ಅವರ", "ಇವರ", "ಅವನ", "ಅವಳ", "ಆಸ್ಪತ್ರ", "ಜ್ವರ", "ಕೆಮ್ಮ", "ನೋವ",
+    "ತಲೆನೋವ", "ವಾಂತಿ", "ಮಧುಮೇಹ", "ರಕ್ತದೊತ್ತಡ", "ಔಷಧ", "ಮಾತ್ರೆ", "ಚಿಕಿತ್ಸ",
+    "ಪರೀಕ್ಷ", "ರೋಗಿ", "ಡಾಕ್ಟ", "ಬಂದಿ", "ಬಂದರು", "ಹೇಳಿ", "ತಿಳಿಸಿ",
+    "ನೀಡಿ", "ಕೊಟ್ಟ", "ನೋಡಿ", "ಭೇಟಿ", "ಜೊತೆ", "ದಾಖಲ", "ಬಳಲ", "ಒಪ್ಪಿ",
+    "ಗೊತ್ತಿ", "ತಿಳಿದಿ", "ಲಭ್ಯ", "ಹೊಂದಿ", "ತಪಾಸಣ", "ಕಾಯಿಲೆ",
+)
+
+_ALL_REL_NON_NAME_WORDS = _EN_REL_STOP_TOKENS | _HI_REL_STOP_TOKENS | _KN_REL_STOP_TOKENS
+
+
+def _is_stop_rel_token(
+    tok_low: str,
+    stop_tokens: set[str],
+    stop_prefixes: tuple[str, ...] = (),
+) -> bool:
+    if not tok_low or tok_low in stop_tokens:
+        return True
+    return bool(stop_prefixes and any(tok_low.startswith(p) for p in stop_prefixes))
+
+
+def _trim_rel_span_by_tokens(
+    norm: str,
+    start: int,
+    end: int,
+    stop_tokens: set[str],
+    stop_prefixes: tuple[str, ...] = (),
+    max_tokens: int = 4,
+) -> tuple[int, int] | None:
+    """Keep leading name tokens in [start:end] up to the first non-name stop token."""
+    segment = norm[start:end]
+    keep_end_rel: int | None = None
+    kept = 0
+    for tok_m in re.finditer(r"[^\s]+", segment):
+        raw_tok = tok_m.group(0)
+        cleaned = raw_tok.strip(".,;:!?()'\"-\u0964\u0965")
+        low = cleaned.lower()
+        if _is_stop_rel_token(low, stop_tokens, stop_prefixes) or any(ch.isdigit() for ch in cleaned):
+            break
+        trimmed_right = raw_tok.rstrip(".,;:!?()'\"\u0964\u0965")
+        if not trimmed_right:
+            break
+        keep_end_rel = tok_m.start() + len(trimmed_right)
+        kept += 1
+        if kept >= max_tokens:
+            break
+    if keep_end_rel is None or keep_end_rel <= 0:
+        return None
+    return start, start + keep_end_rel
 
 
 def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any]]:
@@ -416,17 +586,40 @@ def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any
         s, e = m.start(), m.end()
         span_txt = norm[s:e]
         toks = span_txt.split()
-        while len(toks) > 1:
-            last_low = toks[-1].strip(".,;").lower()
-            prefix_only = len(toks) == 2 and toks[0].strip(".").lower() in ("dr", "doctor", "डॉ", "डॉक्टर", "ಡಾ", "ಡಾಕ್ಟರ್")
-            if prefix_only:
+        # Truncate left-to-right at the first stop token so verbs/relationship words never join doctor span
+        kept_end_toks: list[str] = []
+        for idx_tok, tok in enumerate(toks):
+            tok_low = tok.strip(".,;:()'\"\u0964\u0965").lower()
+            if idx_tok == 0 and tok_low in _DOCTOR_FIRST_TOKENS:
+                kept_end_toks.append(tok)
+                continue
+            if (
+                tok_low in _INDIC_DOCTOR_STOP_TOKENS
+                or tok_low in CLINICAL_COMPLAINTS
+                or tok_low in PROSE_NON_NAME_WORDS
+            ):
                 break
-            if last_low in _INDIC_DOCTOR_STOP_TOKENS or last_low in CLINICAL_COMPLAINTS or last_low in PROSE_NON_NAME_WORDS:
-                e = s + len(" ".join(toks[:-1]))
-                toks.pop()
-            else:
-                break
-        _add(s, e, "DOCTOR_NAME", "DOCTOR_ENTITY", 95)
+            kept_end_toks.append(tok)
+        if len(kept_end_toks) >= 2:
+            # Slice end offset exactly at the last kept token in norm (handling variable internal whitespace)
+            rel_cursor = 0
+            last_end = s
+            for k_tok in kept_end_toks:
+                pos = span_txt.find(k_tok, rel_cursor)
+                if pos == -1:
+                    break
+                rel_cursor = pos + len(k_tok)
+                last_end = s + rel_cursor
+            # Leave trailing Hindi danda / sentence punctuation outside span if attached to last token
+            if last_end > s:
+                trimmed = norm[s:last_end].rstrip(".,;:\u0964\u0965")
+                # Restore trailing dot on initials like "Dr. A."
+                if len(trimmed) < (last_end - s) and norm[last_end - 1] == "." and re.search(r"\b[A-Za-z]$", trimmed):
+                    last_end_final = s + len(trimmed) + 1
+                else:
+                    last_end_final = s + len(trimmed)
+                if last_end_final > s:
+                    _add(s, last_end_final, "DOCTOR_NAME", "DOCTOR_ENTITY", 95)
 
     # 3. Delimited discharge summary & structured lines
     for m in DOB_LINE_PATTERN.finditer(norm):
@@ -459,6 +652,8 @@ def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any
         _add(m.start(1), m.end(1), "PATIENT_NAME", "ATTENDANT_POSSESSIVE", 77)
 
     for m in HONORIFIC_SUFFIX_RE.finditer(norm):
+        if re.search(r"\b(?:ke|ki|ka)\b", m.group(1), re.IGNORECASE):
+            continue
         _add(m.start(0), m.end(0), "PATIENT_NAME", "HONORIFIC_SUFFIX", 76, cand=m.group(1).strip())
 
     for m in WHATSAPP_SENDER_RE.finditer(norm):
@@ -484,10 +679,94 @@ def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any
 
     for m in RELATIVE_PREFIX_PATTERN.finditer(norm):
         pfx = norm[m.start(0):m.start(1)]
-        _add(m.start(1), m.end(1), "RELATIVE_OR_COMPLAINT", "RELATIVE_PREFIX", 79, prefix=pfx)
+        s1, e1 = m.start(1), m.end(1)
+        cand_slice = norm[s1:e1]
+        if re.search(r"[\u0900-\u097F\u0C80-\u0CFF]", cand_slice):
+            trimmed = _trim_rel_span_by_tokens(
+                norm,
+                s1,
+                e1,
+                _HI_REL_STOP_TOKENS | _KN_REL_STOP_TOKENS,
+                _KN_REL_STOP_PREFIXES,
+                max_tokens=4,
+            )
+            if trimmed is None:
+                continue
+            s1, e1 = trimmed
+        _add(s1, e1, "RELATIVE_OR_COMPLAINT", "RELATIVE_PREFIX", 79, prefix=pfx)
+
+    def _scan_prose_entity(
+        pattern: re.Pattern[str],
+        raw_type: str,
+        rule_name: str,
+        priority: int,
+        stop_tokens: set[str],
+        stop_prefixes: tuple[str, ...] = (),
+        max_tokens: int = 4,
+    ):
+        pos = 0
+        while True:
+            m = pattern.search(norm, pos)
+            if not m:
+                break
+            g_start, g_end = m.start(1), m.end(1)
+            trimmed = _trim_rel_span_by_tokens(
+                norm, g_start, g_end, stop_tokens, stop_prefixes, max_tokens=max_tokens
+            )
+            if trimmed is not None:
+                _add(trimmed[0], trimmed[1], raw_type, rule_name, priority)
+                next_pos = trimmed[1]
+            else:
+                next_pos = g_start
+            pos = max(pos + 1, next_pos)
+
+    _scan_prose_entity(PROSE_REL_EN_PATTERN, "RELATIVE_NAME", "PROSE_REL_EN", 78, _EN_REL_STOP_TOKENS, max_tokens=4)
+    _scan_prose_entity(PROSE_REL_HINGLISH_PATTERN, "RELATIVE_NAME", "PROSE_REL_HINGLISH", 78, _EN_REL_STOP_TOKENS, max_tokens=4)
+    _scan_prose_entity(PROSE_REL_HI_PATTERN, "RELATIVE_NAME", "PROSE_REL_HI", 78, _HI_REL_STOP_TOKENS | _EN_REL_STOP_TOKENS, max_tokens=4)
+    _scan_prose_entity(
+        PROSE_REL_KN_PATTERN,
+        "RELATIVE_NAME",
+        "PROSE_REL_KN",
+        78,
+        _KN_REL_STOP_TOKENS | _EN_REL_STOP_TOKENS,
+        _KN_REL_STOP_PREFIXES,
+        max_tokens=4,
+    )
 
     for m in PATIENT_PREFIX_PATTERN.finditer(norm):
-        _add(m.start(1), m.end(1), "PATIENT_NAME", "PATIENT_PREFIX", 74)
+        s1, e1 = m.start(1), m.end(1)
+        cand_slice = norm[s1:e1]
+        if re.search(r"[\u0900-\u097F\u0C80-\u0CFF]", cand_slice):
+            trimmed = _trim_rel_span_by_tokens(
+                norm,
+                s1,
+                e1,
+                _HI_REL_STOP_TOKENS | _KN_REL_STOP_TOKENS,
+                _KN_REL_STOP_PREFIXES,
+                max_tokens=4,
+            )
+            if trimmed is None:
+                continue
+            s1, e1 = trimmed
+        _add(s1, e1, "PATIENT_NAME", "PATIENT_PREFIX", 74)
+
+    _scan_prose_entity(
+        PROSE_PATIENT_HI_PATTERN,
+        "PATIENT_NAME",
+        "PROSE_PATIENT_HI",
+        74,
+        _HI_REL_STOP_TOKENS | _EN_REL_STOP_TOKENS,
+        max_tokens=4,
+    )
+    _scan_prose_entity(
+        PROSE_PATIENT_KN_PATTERN,
+        "PATIENT_NAME",
+        "PROSE_PATIENT_KN",
+        74,
+        _KN_REL_STOP_TOKENS | _EN_REL_STOP_TOKENS,
+        _KN_REL_STOP_PREFIXES,
+        max_tokens=4,
+    )
 
     for m in NOTE_FOR_PATTERN.finditer(norm):
         _add(m.start(1), m.end(1), "PATIENT_NAME", "NOTE_FOR", 73)
@@ -528,7 +807,21 @@ def detect_entities(text: str, policy: dict | None = None) -> list[dict[str, Any
     for m in AGED_RE.finditer(norm):
         _add(m.start(2), m.end(2), "AGE", "AGED", 64)
 
-    return entities
+    # Resolve duplicate and overlapping candidate spans deterministically (highest priority, longest span, earliest offset)
+    ordered = sorted(
+        entities,
+        key=lambda d: (-int(d.get("priority", 0)), -(int(d["end"]) - int(d["start"])), int(d["start"])),
+    )
+    resolved: list[dict[str, Any]] = []
+    occupied: list[tuple[int, int]] = []
+    for ent in ordered:
+        s, e = int(ent["start"]), int(ent["end"])
+        if any(s < oe and os_ < e for os_, oe in occupied):
+            continue
+        occupied.append((s, e))
+        resolved.append(ent)
+    resolved.sort(key=lambda d: int(d["start"]))
+    return resolved
 
 
 def classify_entity_context(
@@ -579,7 +872,7 @@ def classify_entity_context(
         return ent
 
     # Explicit clinician role check
-    if rule == "DOCTOR_ENTITY" or is_doctor_name(cand) or any(pre_window.lower().rstrip().endswith(p.strip()) for p in DOCTOR_PREFIXES):
+    if rule == "DOCTOR_ENTITY" or is_doctor_name(cand) or bool(_DOCTOR_PRE_WINDOW_RE.search(pre_window)):
         action = "preserve" if preserve_doctors else "redact"
         return _finish("DOCTOR", "DOCTOR_NAME", action, 0.96, False, "[DOCTOR_NAME]")
 
@@ -631,13 +924,17 @@ def classify_entity_context(
             return _finish("CLINICAL", "NUMERIC_CODE", "preserve", 0.95, False, None)
         return _finish("AGE", "AGE", "generalize", 0.95, False, None)
 
-    # Disambiguate relative prefixes vs "C/O <complaint>"
-    if rule == "RELATIVE_PREFIX":
-        if not cand or is_clinical_complaint(cand) or any(
-            w in CLINICAL_COMPLAINTS or w in PROSE_NON_NAME_WORDS or w in DOSAGE_FREQUENCY_TERMS
+    # Disambiguate relative prefixes / natural-language relative names vs "C/O <complaint>" or non-name prose
+    if rule in ("RELATIVE_PREFIX", "PROSE_REL_EN", "PROSE_REL_HINGLISH", "PROSE_REL_HI", "PROSE_REL_KN"):
+        is_kn_rule = rule == "PROSE_REL_KN"
+        has_stop = any(
+            _is_stop_rel_token(w, _ALL_REL_NON_NAME_WORDS, _KN_REL_STOP_PREFIXES if is_kn_rule else ())
             for w in cand_words_low
-        ):
-            return _finish("COMPLAINT", "CLINICAL_COMPLAINT", "preserve", 0.95, False, None)
+        )
+        if not cand or not cand_words_low or is_clinical_complaint(cand) or has_stop:
+            if rule == "RELATIVE_PREFIX":
+                return _finish("COMPLAINT", "CLINICAL_COMPLAINT", "preserve", 0.95, False, None)
+            return _finish("AMBIGUOUS", "NON_NAME_PROSE", "preserve", 0.90, False, None)
         return _finish("RELATIVE", "RELATIVE_NAME", "redact", 0.93, False, "[RELATIVE_NAME]")
 
     if rule in ("ATTENDANT_LINE", "NOTE_HEADER_REL", "WHATSAPP_SENDER", "VISITOR_LOG"):
@@ -652,7 +949,10 @@ def classify_entity_context(
     if (
         not n_words
         or is_clinical_complaint(name_to_check)
-        or any(w.lower() in CLINICAL_COMPLAINTS or w.lower() in PROSE_NON_NAME_WORDS or w.lower() in DOSAGE_FREQUENCY_TERMS for w in n_words)
+        or any(
+            _is_stop_rel_token(w.lower(), _ALL_REL_NON_NAME_WORDS, _KN_REL_STOP_PREFIXES)
+            for w in n_words
+        )
         or n_low in ("review", "tablet", "tab", "inj")
     ):
         return _finish("CLINICAL", "CLINICAL_TERM", "preserve", 0.94, False, None)
@@ -663,7 +963,7 @@ def classify_entity_context(
         conf = 0.78 if needs_rev else 0.90
         return _finish("PATIENT", "PATIENT_NAME", "redact", conf, needs_rev, "[PATIENT_NAME]")
 
-    if rule in ("PROSE_PATIENT_NAME", "PATIENT_PREFIX", "NOTE_FOR", "CALL_BY", "HONORIFIC_SUFFIX",
+    if rule in ("PROSE_PATIENT_NAME", "PROSE_PATIENT_HI", "PROSE_PATIENT_KN", "PATIENT_PREFIX", "NOTE_FOR", "CALL_BY", "HONORIFIC_SUFFIX",
                 "ATTENDANT_POSSESSIVE", "NOTE_HEADER_PT", "HINGLISH_KCO", "HINGLISH_INFORMAL",
                 "POSTPOSITION_VITALS", "HINDI_COMPLAINT", "HINDI_NAME_PREFIX"):
         return _finish("PATIENT", "PATIENT_NAME", "redact", 0.92, False, "[PATIENT_NAME]")

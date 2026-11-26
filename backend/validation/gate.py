@@ -35,10 +35,10 @@ _RESIDUAL_UNMASKED_PIN_TEXT_RE = re.compile(
     r"(?i)\b(?:pin(?:\s*code)?|pincode|पिन(?:\s*कोड)?)\s*[:=\-]\s*[1-9]\d{5}\b"
 )
 _RESIDUAL_PATIENT_HDR_RE = re.compile(
-    r"(?i)(?:^|[\n;])(?:Patient\s+Name|नाम|मरीज\s+का\s+नाम|रोगी\s+का\s+नाम)\s*[:=\-]\s*(?!\[PATIENT_NAME\]|\[SUPPRESSED\]|N/A|PSN-|Dr\.|डॉ\.)([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F \t]{3,})"
+    r"(?i)(?:^|[\n;])(?:Patient\s+Name|नाम|मरीज(?:\s+का\s+नाम)?|रोगी(?:\s+का\s+नाम)?|ರೋಗಿ(?:ಯ)?\s+ಹೆಸರು)\s*[:=\-]\s*(?!\[PATIENT_NAME\]|\[SUPPRESSED\]|N/A|PSN-|Dr\.|डॉ\.|ಡಾ\.)([A-Za-z\u0900-\u097F\u0C80-\u0CFF][A-Za-z\u0900-\u097F\u0C80-\u0CFF \t]{3,})"
 )
 _RESIDUAL_RELATIVE_HDR_RE = re.compile(
-    r"(?i)(?:^|[\s,(])([SWD]/o|पिता|पति)\s*[:=\-]?\s*(?!\[RELATIVE_NAME\]|Dr\.|डॉ\.)([A-Za-z\u0900-\u097F]{3,}(?:[ \t]+[A-Za-z\u0900-\u097F]{2,})*)"
+    r"(?i)(?:^|[\s,(])(?:([SWD]/o)\s*[:=\-]?\s*|(पिता|पति|ತಂದೆ|ತಾಯಿ|ಪತಿ|ಪತ್ನಿ)\s*[:=\-]\s*)(?!\[RELATIVE_NAME\]|Dr\.|डॉ\.|ಡಾ\.)([A-Za-z\u0900-\u097F\u0C80-\u0CFF]{3,}(?:[ \t]+[A-Za-z\u0900-\u097F\u0C80-\u0CFF]{2,})*)"
 )
 _FNAME_MRN_RE = re.compile(r"(?:JJH|IPD|SNJ|UHID|ADM|DHH)[-_]\d+", re.I)
 _FNAME_PHONE_RE = re.compile(r"(?<!\d)[6-9]\d{9}(?!\d)")

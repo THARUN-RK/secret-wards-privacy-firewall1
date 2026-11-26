@@ -416,28 +416,29 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
             self._send_json({"message": "Pipeline processing started", "job": CURRENT_JOB}, 202)
 
         elif path == "/api/upload":
+            import tempfile
             files = req_data.get("files")
             if not isinstance(files, list) or not files:
                 self._send_json({"error": "Expected non-empty files array"}, 400)
                 return
 
-            upload_dir = HERE / ".tmp_upload_input"
-            upload_dir.mkdir(parents=True, exist_ok=True)
-            # Clear prior temp upload files
-            for old in upload_dir.rglob("*"):
-                if old.is_file():
-                    old.unlink()
+            try:
+                with tempfile.TemporaryDirectory(prefix="raksha_upload_") as tmp_dir:
+                    upload_dir = Path(tmp_dir)
+                    saved = 0
+                    for f in files[:200]:
+                        fname = Path(str(f.get("name", "file.txt"))).name
+                        fname = re.sub(r"[^A-Za-z0-9._\-]", "_", fname)
+                        content = str(f.get("content", ""))
+                        (upload_dir / fname).write_text(content, encoding="utf-8")
+                        saved += 1
 
-            saved = 0
-            for f in files[:200]:
-                fname = Path(str(f.get("name", "file.txt"))).name
-                fname = re.sub(r"[^A-Za-z0-9._\-]", "_", fname)
-                content = str(f.get("content", ""))
-                (upload_dir / fname).write_text(content, encoding="utf-8")
-                saved += 1
+                    pipeline = RakshaPipeline(policy=load_policy_dict())
+                    rep = pipeline.run(upload_dir, DEFAULT_OUTPUT_DIR)
+            except RuntimeError as exc:
+                self._send_json({"error": str(exc)}, 500)
+                return
 
-            pipeline = RakshaPipeline(policy=load_policy_dict())
-            rep = pipeline.run(upload_dir, DEFAULT_OUTPUT_DIR)
             JOB_HISTORY.append({
                 "id": f"upload_{int(time.time())}",
                 "status": "completed",

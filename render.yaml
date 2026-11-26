@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: raksha-privacy-firewall-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.api.app:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: RAKSHA_SECRET
+        generateValue: true
+      - key: RAKSHA_CORS_ORIGINS
+        value: "*"
+      - key: RAKSHA_MAX_UPLOAD_FILES
+        value: "100"
+      - key: RAKSHA_MAX_FILE_MB
+        value: "10"
+      - key: RAKSHA_MAX_TOTAL_MB
+        value: "25"
+      - key: RAKSHA_SESSION_TTL_SECONDS
+        value: "1800"
