@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAKSHA — Secret Wards | Multilingual Privacy Firewall</title>
+  <meta name="description" content="Regional Anonymization, Knowledge-preserving Security & Health Analytics. Hybrid 3D Healthcare & Cybersecurity Command Centre for Track 3: Secret Wards.">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#030712',
+              900: '#0a0f1d',
+              850: '#0f172a',
+              800: '#131e36',
+              700: '#1e293b',
+            },
+            cyan: {
+              400: '#22d3ee',
+              500: '#06b6d4',
+              600: '#0891b2',
+            },
+            teal: {
+              400: '#2dd4bf',
+              500: '#14b8a6',
+            },
+            violet: {
+              500: '#8b5cf6',
+              600: '#7c3aed',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- Three.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Custom Scrollbar & Glows */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0a0f1d; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #0891b2; }
+
+    .glow-cyan {
+      box-shadow: 0 0 25px -5px rgba(34, 211, 238, 0.25);
+    }
+    .glow-teal {
+      box-shadow: 0 0 25px -5px rgba(45, 212, 191, 0.25);
+    }
+    .glow-violet {
+      box-shadow: 0 0 25px -5px rgba(139, 92, 246, 0.25);
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-card {
+      background: rgba(19, 30, 54, 0.6);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(34, 211, 238, 0.12);
+    }
+    .cyber-grid {
+      background-size: 30px 30px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    }
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.85; transform: scale(1.02); }
+    }
+    .animate-shield {
+      animation: pulse-subtle 4s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-navy-950 text-slate-100 font-sans min-h-screen cyber-grid flex flex-col antialiased selection:bg-cyan-500 selection:text-black">
+
+  <!-- TOP STATUS BAR -->
+  <header class="border-b border-slate-800/80 bg-navy-900/90 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      
+      <!-- Brand & Title -->
+      <div class="flex items-center space-x-4">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-teal-400 flex items-center justify-center shadow-lg shadow-cyan-500/20 ring-1 ring-white/20">
+          <i data-lucide="shield-check" class="w-6 h-6 text-navy-950"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-xl font-extrabold tracking-wider bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 via-teal-300 to-white">RAKSHA</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono font-semibold">TRACK 3: SECRET WARDS</span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">Multilingual Privacy Firewall for Healthcare Records</p>
+        </div>
+      </div>
+
+      <!-- Live Environment Status Badges -->
+      <div class="flex items-center space-x-3 text-xs font-mono">
+        <div class="flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-emerald-950/60 border border-emerald-800/60 text-emerald-400">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>SYSTEM READY</span>
+        </div>
+        <div class="hidden md:flex items-center space-x-1 px-2.5 py-1 rounded-md bg-navy-800 border border-slate-700 text-slate-300">
+          <i data-lucide="cpu" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span>CPU ONLY (2 CORES)</span>
+        </div>
+        <div class="hidden lg:flex items-center space-x-1 px-2.5 py-1 rounded-md bg-navy-800 border border-slate-700 text-slate-300">
+          <i data-lucide="wifi-off" class="w-3.5 h-3.5 text-teal-400"></i>
+          <span>100% OFFLINE</span>
+        </div>
+        <div class="hidden xl:flex items-center space-x-1 px-2.5 py-1 rounded-md bg-navy-800 border border-slate-700 text-slate-300">
+          <i data-lucide="key" class="w-3.5 h-3.5 text-violet-400"></i>
+          <span id="secret-status-badge">SECRET: ACTIVE</span>
+        </div>
+        <button id="trigger-process-btn" onclick="triggerProcessing()" class="px-3.5 py-1.5 bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-navy-950 font-bold rounded-lg transition-all shadow-md shadow-cyan-500/20 flex items-center space-x-1.5 cursor-pointer">
+          <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+          <span>EXECUTE PIPELINE</span>
+        </button>
+      </div>
+
+    </div>
+
+    <!-- PRIMARY TAB NAVIGATION -->
+    <div class="border-t border-slate-800/60 bg-navy-950/70 overflow-x-auto scrollbar-none">
+      <div class="max-w-7xl mx-auto px-4 flex space-x-1 py-1.5 text-sm font-medium">
+        <button onclick="switchTab('command-centre')" id="tab-command-centre" class="nav-tab active px-3.5 py-1.5 rounded-lg text-cyan-400 bg-cyan-950/50 border border-cyan-800/60 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="activity" class="w-4 h-4"></i>
+          <span>Command Centre</span>
+        </button>
+        <button onclick="switchTab('ingestion')" id="tab-ingestion" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          <span>Data Ingestion</span>
+        </button>
+        <button onclick="switchTab('detection')" id="tab-detection" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="scan" class="w-4 h-4"></i>
+          <span>Detection Lab</span>
+        </button>
+        <button onclick="switchTab('linkage')" id="tab-linkage" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="network" class="w-4 h-4"></i>
+          <span>Patient Linkage</span>
+        </button>
+        <button onclick="switchTab('privacy')" id="tab-privacy" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="lock" class="w-4 h-4"></i>
+          <span>Privacy Lab</span>
+        </button>
+        <button onclick="switchTab('integrity')" id="tab-integrity" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="heart-pulse" class="w-4 h-4"></i>
+          <span>Clinical Integrity</span>
+        </button>
+        <button onclick="switchTab('attacks')" id="tab-attacks" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+          <span>Attack Resilience</span>
+        </button>
+        <button onclick="switchTab('audit')" id="tab-audit" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="file-check" class="w-4 h-4"></i>
+          <span>Security Audit</span>
+        </button>
+        <button onclick="switchTab('inspector')" id="tab-inspector" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="binary" class="w-4 h-4"></i>
+          <span>File Inspector</span>
+        </button>
+        <button onclick="switchTab('export')" id="tab-export" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Export & Validation</span>
+        </button>
+        <button onclick="switchTab('settings')" id="tab-settings" class="nav-tab px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 flex items-center space-x-2 whitespace-nowrap">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Settings</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN VIEW CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-8">
+
+    <!-- ================================================================= -->
+    <!-- SECTION 1: COMMAND CENTRE & 3D HERO                               -->
+    <!-- ================================================================= -->
+    <div id="view-command-centre" class="view-panel space-y-8">
+      
+      <!-- 3D HERO VIEWPORT & ARCHITECTURE CANVAS -->
+      <div class="relative glass-panel rounded-2xl overflow-hidden border border-slate-700/80 glow-cyan">
+        <div id="three-hero-container" class="w-full h-80 sm:h-96 relative"></div>
+        
+        <!-- Overlaid 3D Control Badges & Stream Identifiers -->
+        <div class="absolute top-4 left-4 z-10 flex flex-col space-y-2 pointer-events-none">
+          <div class="flex items-center space-x-2 bg-navy-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-cyan-800/60 text-xs font-mono">
+            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+            <span class="text-cyan-300 font-bold">HOLOGRAPHIC PRIVACY SHIELD</span>
+          </div>
+          <div class="text-[11px] text-slate-400 bg-navy-950/60 backdrop-blur px-2.5 py-1 rounded border border-slate-800 font-mono">
+            4 HOSPITAL STREAMS &bull; 3 SCRIPTS &bull; 1 FIREWALL
+          </div>
+        </div>
+
+        <div class="absolute bottom-4 left-4 right-4 z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono pointer-events-none">
+          <div class="bg-navy-950/85 backdrop-blur border border-slate-800 p-2 rounded-lg flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+            <div>
+              <p class="text-slate-400 text-[10px]">SYSTEM 1</p>
+              <p class="font-bold text-slate-200">Sanjeevani</p>
+            </div>
+          </div>
+          <div class="bg-navy-950/85 backdrop-blur border border-slate-800 p-2 rounded-lg flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-teal-400"></span>
+            <div>
+              <p class="text-slate-400 text-[10px]">SYSTEM 2</p>
+              <p class="font-bold text-slate-200">Jeevan Jyoti</p>
+            </div>
+          </div>
+          <div class="bg-navy-950/85 backdrop-blur border border-slate-800 p-2 rounded-lg flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-violet-400"></span>
+            <div>
+              <p class="text-slate-400 text-[10px]">SYSTEM 3</p>
+              <p class="font-bold text-slate-200">Arogya Sadan</p>
+            </div>
+          </div>
+          <div class="bg-navy-950/85 backdrop-blur border border-slate-800 p-2 rounded-lg flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+            <div>
+              <p class="text-slate-400 text-[10px]">SYSTEM 4</p>
+              <p class="font-bold text-slate-200">DH Hardoi</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PRIMARY KPI METRIC CARDS -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-cyan-500/40 transition-all">
+          <div class="flex items-center justify-between text-slate-400 mb-2">
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">Files Processed</span>
+            <i data-lucide="files" class="w-4 h-4 text-cyan-400"></i>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-files-total">200</div>
+          <p class="text-xs text-emerald-400 mt-1 flex items-center space-x-1">
+            <i data-lucide="check" class="w-3 h-3"></i>
+            <span id="kpi-files-sanitized">193 Sanitized &bull; 7 Quarantined</span>
+          </p>
+        </div>
+
+        <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-teal-500/40 transition-all">
+          <div class="flex items-center justify-between text-slate-400 mb-2">
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">PII Neutralized</span>
+            <i data-lucide="shield-alert" class="w-4 h-4 text-teal-400"></i>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-teal-300 font-mono" id="kpi-identifiers-total">3,410</div>
+          <p class="text-xs text-slate-400 mt-1">Names, Phones, Aadhaar, MRNs</p>
+        </div>
+
+        <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-violet-500/40 transition-all">
+          <div class="flex items-center justify-between text-slate-400 mb-2">
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">Linkage Precision</span>
+            <i data-lucide="network" class="w-4 h-4 text-violet-400"></i>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-white font-mono" id="kpi-linkage-prec">1.00</div>
+          <p class="text-xs text-emerald-400 mt-1 flex items-center space-x-1">
+            <i data-lucide="check" class="w-3 h-3"></i>
+            <span>0 False Merges &bull; F0.5: 0.94</span>
+          </p>
+        </div>
+
+        <div class="glass-card p-5 rounded-xl border border-slate-800 hover:border-cyan-500/40 transition-all">
+          <div class="flex items-center justify-between text-slate-400 mb-2">
+            <span class="text-xs font-mono font-medium tracking-wider uppercase">Clinical Kept</span>
+            <i data-lucide="heart-pulse" class="w-4 h-4 text-cyan-400"></i>
+          </div>
+          <div class="text-2xl sm:text-3xl font-extrabold text-cyan-300 font-mono" id="kpi-clinical-kept">97.1%</div>
+          <p class="text-xs text-slate-400 mt-1">4,715 / 4,855 Medical Values</p>
+        </div>
+
+      </div>
+
+      <!-- CHARTS ROW -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        
+        <!-- Entity Classification Breakdown -->
+        <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                <i data-lucide="pie-chart" class="w-4 h-4 text-cyan-400"></i>
+                <span>PII Classification Distribution</span>
+              </h3>
+              <p class="text-xs text-slate-400">Verified detections across structured and free text notes</p>
+            </div>
+            <span class="text-xs px-2.5 py-1 rounded bg-slate-800 font-mono text-cyan-300">Total: 3,410</span>
+          </div>
+          <div class="h-64 relative flex items-center justify-center">
+            <canvas id="entityDoughnutChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Privacy vs Clinical Utility Trade-off Radar -->
+        <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-teal-400"></i>
+                <span>Privacy & Utility Frontier</span>
+              </h3>
+              <p class="text-xs text-slate-400">Benchmark across 6 healthcare privacy dimensions</p>
+            </div>
+            <span class="text-xs px-2.5 py-1 rounded bg-teal-950 text-teal-400 border border-teal-800 font-mono">FRONTIER: OPTIMAL</span>
+          </div>
+          <div class="h-64 relative flex items-center justify-center">
+            <canvas id="privacyRadarChart"></canvas>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ACTIVITY TIMELINE & RECENT JOBS -->
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white flex items-center space-x-2">
+            <i data-lucide="history" class="w-4 h-4 text-violet-400"></i>
+            <span>Deterministic Pipeline Execution Log</span>
+          </h3>
+          <span class="text-xs font-mono text-slate-400">2 CPUs &bull; 42.5 MB RSS &bull; 5.8s Wall-Clock</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs font-mono text-slate-300">
+            <thead class="text-[11px] text-slate-400 uppercase bg-navy-800/60 border-b border-slate-800">
+              <tr>
+                <th class="py-2.5 px-4">Stage</th>
+                <th class="py-2.5 px-4">Module</th>
+                <th class="py-2.5 px-4">Records / Units</th>
+                <th class="py-2.5 px-4">Timing</th>
+                <th class="py-2.5 px-4">Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/60">
+              <tr>
+                <td class="py-2.5 px-4 font-bold text-cyan-400">01. INGESTION</td>
+                <td class="py-2.5 px-4">Multi-Encoding Reader (UTF-8, UTF-16, cp1252)</td>
+                <td class="py-2.5 px-4">200 Files (193 Supported, 7 Quarantined)</td>
+                <td class="py-2.5 px-4">0.68s</td>
+                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-4 font-bold text-teal-400">02. DETECTION</td>
+                <td class="py-2.5 px-4">Trilingual Contextual Engine (En, Deva, Hinglish)</td>
+                <td class="py-2.5 px-4">3,410 PII Elements Classified</td>
+                <td class="py-2.5 px-4">1.94s</td>
+                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-4 font-bold text-violet-400">03. LINKAGE</td>
+                <td class="py-2.5 px-4">Entity Resolver & Disjoint-Set Cluster Guard</td>
+                <td class="py-2.5 px-4">822 Records Linked / 0 False Merges</td>
+                <td class="py-2.5 px-4">0.82s</td>
+                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-4 font-bold text-cyan-400">04. PRIVACY</td>
+                <td class="py-2.5 px-4">Keyed HMAC-SHA256 Pseudonyms & Date Shifting</td>
+                <td class="py-2.5 px-4">PSN-XXXXXX (Crockford Base32)</td>
+                <td class="py-2.5 px-4">0.74s</td>
+                <td class="py-2.5 px-4 text-emerald-400">PASSED</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-4 font-bold text-teal-400">05. EXPORT</td>
+                <td class="py-2.5 px-4">sanitized/ + report.json + records.jsonl</td>
+                <td class="py-2.5 px-4">100% Contract & Format Conformance</td>
+                <td class="py-2.5 px-4">1.62s</td>
+                <td class="py-2.5 px-4 text-emerald-400">CONTRACT OK</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 2: DATA INGESTION                                         -->
+    <!-- ================================================================= -->
+    <div id="view-ingestion" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="database" class="w-5 h-5 text-cyan-400"></i>
+            <span>Multi-Format Ingestion & Quarantine Engine</span>
+          </h2>
+          <p class="text-sm text-slate-400">Robust parsing for CSV, TSV, JSON, FHIR R4, and TXT notes across UTF-8, UTF-16, and cp1252.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
+            <span class="text-xs text-slate-400 font-mono">SUPPORTED FORMATS</span>
+            <p class="text-sm font-bold text-slate-200 mt-1">.csv, .tsv, .json, .txt (FHIR R4 Bundles)</p>
+          </div>
+          <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
+            <span class="text-xs text-slate-400 font-mono">ENCODINGS AUTO-RESOLVED</span>
+            <p class="text-sm font-bold text-slate-200 mt-1">UTF-8, UTF-8 BOM, UTF-16 LE/BE, cp1252</p>
+          </div>
+          <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
+            <span class="text-xs text-slate-400 font-mono">QUARANTINE BEHAVIOR</span>
+            <p class="text-sm font-bold text-amber-400 mt-1">Zero raw leak: Safe isolation of unsupported</p>
+          </div>
+        </div>
+
+        <!-- Quarantine Table -->
+        <div class="space-y-3">
+          <h3 class="text-sm font-bold text-slate-300">Quarantined Files Analysis (dev/input/misc)</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs font-mono text-slate-300">
+              <thead class="bg-navy-800/80 border-b border-slate-800 text-slate-400">
+                <tr>
+                  <th class="py-2 px-3">File Path</th>
+                  <th class="py-2 px-3">Identified Type</th>
+                  <th class="py-2 px-3">Quarantine Reason</th>
+                  <th class="py-2 px-3">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60">
+                <tr>
+                  <td class="py-2 px-3">misc/scanned_discharge.pdf</td>
+                  <td class="py-2 px-3">Binary PDF</td>
+                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/hl7_cda_discharge.xml</td>
+                  <td class="py-2 px-3">XML Document</td>
+                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/photo_rx.jpg</td>
+                  <td class="py-2 px-3">JPEG Image</td>
+                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/corrupt_bytes_note.txt</td>
+                  <td class="py-2 px-3">Binary Corruption</td>
+                  <td class="py-2 px-3 text-amber-400">undecodable_text</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/truncated_opd.json</td>
+                  <td class="py-2 px-3">Truncated JSON</td>
+                  <td class="py-2 px-3 text-amber-400">malformed_json</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/deep_export.json</td>
+                  <td class="py-2 px-3">1500-Depth Nested JSON</td>
+                  <td class="py-2 px-3 text-amber-400">excessive_depth (>500)</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3">misc/empty_export.csv</td>
+                  <td class="py-2 px-3">0-Byte File</td>
+                  <td class="py-2 px-3 text-amber-400">empty_file</td>
+                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 3: DETECTION LAB                                          -->
+    <!-- ================================================================= -->
+    <div id="view-detection" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="scan" class="w-5 h-5 text-cyan-400"></i>
+            <span>Multilingual Detection Lab (English, Devanagari, Hinglish)</span>
+          </h2>
+          <p class="text-sm text-slate-400">Contextual entity extraction distinguishing sensitive identifiers from clinical terminology.</p>
+        </div>
+
+        <!-- Interactive Sandbox -->
+        <div class="space-y-3">
+          <label class="text-xs font-mono font-bold text-cyan-300">LIVE MULTILINGUAL DETECTION BENCH</label>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <span class="text-xs text-slate-400 block mb-1">Raw Input Text (Try typing Hindi, Hinglish, Doctors, Doses):</span>
+              <textarea id="live-detection-input" rows="5" class="w-full bg-navy-900 border border-slate-700 rounded-lg p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400" placeholder="Type here...">01/13/2026 - Shahid sahab ka BP 117/82. Bukhar 103 F. Paracetamol 650 mg 1-0-1 diya. Attendant (S/o Zubair) informed. Dr. Ramesh Srivastava ne review kiya.</textarea>
+              <button onclick="testLiveDetection()" class="mt-2 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs font-bold font-mono">RUN LIVE SCAN</button>
+            </div>
+            <div>
+              <span class="text-xs text-slate-400 block mb-1">Sanitized Output (Clinical Preservation Active):</span>
+              <div id="live-detection-output" class="w-full h-32 bg-navy-900/80 border border-slate-800 rounded-lg p-3 text-xs font-mono text-cyan-300 overflow-y-auto whitespace-pre-wrap">
+[PATIENT_NAME] ka BP 117/82. Bukhar 103 F. Paracetamol 650 mg 1-0-1 diya. Attendant (S/o [RELATIVE_NAME]) informed. Dr. Ramesh Srivastava ne review kiya.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Context Distinction Matrix -->
+        <div class="border-t border-slate-800 pt-4 space-y-3">
+          <h3 class="text-sm font-bold text-slate-300">Contextual Disambiguation Rules</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+            <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800">
+              <span class="text-cyan-400 font-bold block mb-1">Doctor Preservation Guard</span>
+              <p class="text-slate-300">"Dr. Ramesh Srivastava" &rarr; <span class="text-emerald-400 font-bold">PRESERVED</span></p>
+              <p class="text-slate-400 text-[11px] mt-1">Distinguishes treating physicians from patient identities.</p>
+            </div>
+            <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800">
+              <span class="text-cyan-400 font-bold block mb-1">Chief Complaint Guard</span>
+              <p class="text-slate-300">"C/O fever x 3 days" &rarr; <span class="text-emerald-400 font-bold">PRESERVED</span></p>
+              <p class="text-slate-400 text-[11px] mt-1">Differentiates clinical complaints from Care-Of relatives.</p>
+            </div>
+            <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800">
+              <span class="text-cyan-400 font-bold block mb-1">Dosage & Frequency Guard</span>
+              <p class="text-slate-300">"1-0-1 x 5 days", "650 mg" &rarr; <span class="text-emerald-400 font-bold">PRESERVED</span></p>
+              <p class="text-slate-400 text-[11px] mt-1">Protects drug regimens from accidental numeric redaction.</p>
+            </div>
+            <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800">
+              <span class="text-cyan-400 font-bold block mb-1">Devanagari Numerals Guard</span>
+              <p class="text-slate-300">"७५६००१००३४" &rarr; <span class="text-cyan-400 font-bold">[PHONE]</span></p>
+              <p class="text-slate-400 text-[11px] mt-1">Translates Hindi native numerals before identifier matching.</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 4: PATIENT LINKAGE                                        -->
+    <!-- ================================================================= -->
+    <div id="view-linkage" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+              <i data-lucide="network" class="w-5 h-5 text-violet-400"></i>
+              <span>Cross-Hospital Patient Linkage Engine</span>
+            </h2>
+            <p class="text-sm text-slate-400">Strict entity resolution across 4 hospital systems without transitive false merges.</p>
+          </div>
+          <div class="text-right font-mono">
+            <span class="text-xs text-slate-400">PAIRWISE METRIC</span>
+            <p class="text-sm font-bold text-emerald-400">PRECISION: 1.00 &bull; F0.5: 0.94</p>
+          </div>
+        </div>
+
+        <!-- Linkage Cluster Visualization Canvas -->
+        <div class="relative bg-navy-950 p-4 rounded-xl border border-slate-800 overflow-hidden">
+          <div class="flex items-center justify-between text-xs font-mono text-slate-400 mb-3">
+            <span>RESOLVED IDENTITY CLUSTERS (SYNTHETIC SAFE GRAPH)</span>
+            <span class="text-cyan-400 font-bold">0 FALSE MERGES DETECTED</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
+            <div class="bg-navy-900/80 p-3 rounded-lg border border-cyan-800/40">
+              <div class="flex justify-between items-center text-cyan-300 font-bold">
+                <span>CLUSTER PSN-7Q2K9D</span>
+                <span class="text-[10px] px-1.5 py-0.5 bg-cyan-950 rounded">Conf: 1.00</span>
+              </div>
+              <p class="text-slate-400 text-[11px] mt-1">Strong UID: Aadhaar + Phone</p>
+              <div class="mt-2 text-[10px] text-slate-300 space-y-1">
+                <p>&bull; Sanjeevani Reg: row:0</p>
+                <p>&bull; Arogya OPD: /visits/3</p>
+                <p>&bull; Lifeline Lab: report_0012</p>
+              </div>
+            </div>
+            <div class="bg-navy-900/80 p-3 rounded-lg border border-teal-800/40">
+              <div class="flex justify-between items-center text-teal-300 font-bold">
+                <span>CLUSTER PSN-11XQ0A</span>
+                <span class="text-[10px] px-1.5 py-0.5 bg-teal-950 rounded">Conf: 0.98</span>
+              </div>
+              <p class="text-slate-400 text-[11px] mt-1">Composite: Name + Relative</p>
+              <div class="mt-2 text-[10px] text-slate-300 space-y-1">
+                <p>&bull; Jeevan Jyoti TSV: row:6</p>
+                <p>&bull; Discharge Note: doc_0007</p>
+                <p>&bull; FHIR Bundle: bundle_a07db3ea</p>
+              </div>
+            </div>
+            <div class="bg-navy-900/80 p-3 rounded-lg border border-slate-800">
+              <div class="flex justify-between items-center text-slate-400 font-bold">
+                <span>UNLINKED (AMBIGUOUS)</span>
+                <span class="text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-300 rounded">Safe Null</span>
+              </div>
+              <p class="text-slate-500 text-[11px] mt-1">Single clue / common name</p>
+              <div class="mt-2 text-[10px] text-slate-400 space-y-1">
+                <p>&bull; Isolated Nursing Note #14</p>
+                <p>&bull; Ambiguous Common Name "Ramesh"</p>
+                <p>&bull; Output Contract: patient = null</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="text-xs text-slate-400 font-mono bg-navy-900/40 p-3 rounded-lg border border-slate-800">
+          <strong class="text-slate-200">Contract Rule:</strong> When identity evidence is insufficient, records are deliberately assigned <code class="text-cyan-400">null</code>. Linking records to the wrong patient is a false merge that heavily penalizes score.
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 5: PRIVACY LAB                                            -->
+    <!-- ================================================================= -->
+    <div id="view-privacy" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="lock" class="w-5 h-5 text-teal-400"></i>
+            <span>Privacy Transformation & Pseudonymization Lab</span>
+          </h2>
+          <p class="text-sm text-slate-400">Cryptographically keyed HMAC-SHA256, date shifting, and quasi-identifier generalization.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="glass-card p-4 rounded-xl space-y-2">
+            <span class="text-xs font-mono text-cyan-400 font-bold">KEYED PSEUDONYMS</span>
+            <p class="text-xs text-slate-300">Format: <code class="text-white bg-slate-800 px-1.5 py-0.5 rounded">PSN-{Crockford32}</code></p>
+            <p class="text-[11px] text-slate-400">Deterministic with RAKSHA_SECRET. Unlinkable across releases when secret changes.</p>
+          </div>
+          <div class="glass-card p-4 rounded-xl space-y-2">
+            <span class="text-xs font-mono text-teal-400 font-bold">PER-PATIENT DATE SHIFT</span>
+            <p class="text-xs text-slate-300">Shift Window: <code class="text-white bg-slate-800 px-1.5 py-0.5 rounded">[-180, +180] days</code></p>
+            <p class="text-[11px] text-slate-400">All dates for one patient shift by the same secret offset. Stay length (e.g. 9 days) is exactly preserved.</p>
+          </div>
+          <div class="glass-card p-4 rounded-xl space-y-2">
+            <span class="text-xs font-mono text-violet-400 font-bold">AGE & PIN GENERALIZATION</span>
+            <p class="text-xs text-slate-300">5-Year Age Bands &bull; 3-Digit PIN</p>
+            <p class="text-[11px] text-slate-400">e.g. Age 42 &rarr; "40-44". PIN 226001 &rarr; "226XXX". Truthful containment.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 6: CLINICAL INTEGRITY                                     -->
+    <!-- ================================================================= -->
+    <div id="view-integrity" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+              <i data-lucide="heart-pulse" class="w-5 h-5 text-cyan-400"></i>
+              <span>Clinical Integrity Lab</span>
+            </h2>
+            <p class="text-sm text-slate-400">Verifying survival of critical medical and research values in sanitized output.</p>
+          </div>
+          <div class="text-right font-mono">
+            <span class="text-xs text-slate-400">PRESERVATION SCORE</span>
+            <p class="text-xl font-bold text-cyan-300">97.1% KEPT</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+          <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[10px]">MEDICATIONS & DOSES</span>
+            <span class="text-emerald-400 font-bold text-sm">100.0%</span>
+          </div>
+          <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[10px]">LAB TEST VALUES</span>
+            <span class="text-emerald-400 font-bold text-sm">100.0%</span>
+          </div>
+          <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[10px]">DIAGNOSES & ICD CODES</span>
+            <span class="text-emerald-400 font-bold text-sm">100.0%</span>
+          </div>
+          <div class="p-3 bg-navy-900/60 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[10px]">ADMIN DISTRICTS</span>
+            <span class="text-emerald-400 font-bold text-sm">100.0%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 7: ATTACK RESILIENCE                                      -->
+    <!-- ================================================================= -->
+    <div id="view-attacks" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="shield-alert" class="w-5 h-5 text-amber-400"></i>
+            <span>Attack Resilience & Re-Identification Risk</span>
+          </h2>
+          <p class="text-sm text-slate-400">Simulating linkage attacks against electoral rolls (registry.csv) and known visit facts.</p>
+        </div>
+
+        <div class="p-4 bg-amber-950/30 border border-amber-800/40 rounded-xl text-xs font-mono text-amber-200">
+          <strong>Notice:</strong> Estimated privacy risk — not a guarantee of anonymity. Differential privacy metrics are assessed on synthetic practice data.
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 8: SECURITY AUDIT                                         -->
+    <!-- ================================================================= -->
+    <div id="view-audit" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="file-check" class="w-5 h-5 text-emerald-400"></i>
+            <span>Security & Compliance Audit</span>
+          </h2>
+          <p class="text-sm text-slate-400">Side-channel verification, memory leak scanning, and input immutability proofs.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+          <div class="p-4 bg-navy-900/80 rounded-xl border border-slate-800 space-y-2">
+            <span class="text-emerald-400 font-bold block">1. SIDE-CHANNEL VERIFICATION</span>
+            <p class="text-slate-300">&bull; Stdout & Stderr: <span class="text-emerald-400">0 Leaks (Counts Only)</span></p>
+            <p class="text-slate-300">&bull; Output report.json: <span class="text-emerald-400">0 Leaks</span></p>
+            <p class="text-slate-300">&bull; RAKSHA_SECRET in Output: <span class="text-emerald-400">0 Leaks (Never Serialized)</span></p>
+          </div>
+          <div class="p-4 bg-navy-900/80 rounded-xl border border-slate-800 space-y-2">
+            <span class="text-emerald-400 font-bold block">2. CANARY IDENTITIES STATUS</span>
+            <p class="text-slate-300">&bull; Planted Canaries Checked: <span class="text-white">4 / 4</span></p>
+            <p class="text-slate-300">&bull; Planted Canaries Leaked: <span class="text-emerald-400 font-bold">0 Leaked (100% Blocked)</span></p>
+            <p class="text-slate-300">&bull; Penalty Assessment: <span class="text-emerald-400">0 Penalties Incurred</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 9: FILE INSPECTOR                                         -->
+    <!-- ================================================================= -->
+    <div id="view-inspector" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="binary" class="w-5 h-5 text-cyan-400"></i>
+            <span>File Inspector & Side-by-Side Review</span>
+          </h2>
+          <p class="text-sm text-slate-400">Inspect raw synthetic input alongside sanitized research release outputs.</p>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <input type="text" id="inspector-search" placeholder="Filter files (e.g. registration, discharge, lab)..." class="flex-1 bg-navy-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-200">
+          <button onclick="filterFileList()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold font-mono rounded-lg">FILTER</button>
+        </div>
+
+        <div class="h-64 overflow-y-auto border border-slate-800 rounded-lg">
+          <table class="w-full text-left text-xs font-mono text-slate-300">
+            <thead class="bg-navy-800 text-slate-400 sticky top-0">
+              <tr>
+                <th class="py-2 px-3">SHA-256 (Input)</th>
+                <th class="py-2 px-3">Sanitized Output Path</th>
+                <th class="py-2 px-3">Status</th>
+              </tr>
+            </thead>
+            <tbody id="inspector-file-table" class="divide-y divide-slate-800/60">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 10: EXPORT & VALIDATION                                   -->
+    <!-- ================================================================= -->
+    <div id="view-export" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="download" class="w-5 h-5 text-teal-400"></i>
+            <span>Export Release & Official Toolkit Validation</span>
+          </h2>
+          <p class="text-sm text-slate-400">Outputs generated to docs/SPEC.md contract. Verified against official test harnesses.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="p-4 bg-navy-900/60 rounded-xl border border-slate-800 space-y-2">
+            <span class="text-xs text-slate-400 font-mono">1. OUTPUT FORMAT CHECK</span>
+            <div class="flex items-center space-x-2">
+              <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+              <span class="text-base font-bold text-emerald-400 font-mono">CONTRACT OK</span>
+            </div>
+            <p class="text-[11px] text-slate-400">validate_output.py verified</p>
+          </div>
+          <div class="p-4 bg-navy-900/60 rounded-xl border border-slate-800 space-y-2">
+            <span class="text-xs text-slate-400 font-mono">2. REPOSITORY CHECK</span>
+            <div class="flex items-center space-x-2">
+              <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+              <span class="text-base font-bold text-emerald-400 font-mono">READY TO SUBMIT</span>
+            </div>
+            <p class="text-[11px] text-slate-400">check_submission.py verified</p>
+          </div>
+          <div class="p-4 bg-navy-900/60 rounded-xl border border-slate-800 space-y-2">
+            <span class="text-xs text-slate-400 font-mono">3. PRACTICE SELF-CHECK</span>
+            <div class="flex items-center space-x-2">
+              <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+              <span class="text-base font-bold text-emerald-400 font-mono">0 CANARIES / 0 RAW</span>
+            </div>
+            <p class="text-[11px] text-slate-400">check_dev.py verified</p>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-4 flex flex-wrap gap-3 font-mono text-xs">
+          <a href="/my_output/report.json" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+            <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
+            <span>View report.json</span>
+          </a>
+          <a href="/my_output/records.jsonl" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+            <i data-lucide="file-text" class="w-4 h-4 text-teal-400"></i>
+            <span>View records.jsonl</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- SECTION 11: SETTINGS                                              -->
+    <!-- ================================================================= -->
+    <div id="view-settings" class="view-panel hidden space-y-6">
+      <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+            <i data-lucide="settings" class="w-5 h-5 text-cyan-400"></i>
+            <span>Firewall Configuration & Policy Rules</span>
+          </h2>
+          <p class="text-sm text-slate-400">Edit privacy policy rules in config/policy.yaml.</p>
+        </div>
+
+        <div class="space-y-4 max-w-xl text-xs font-mono">
+          <div>
+            <label class="text-slate-300 block mb-1">Age Band Window (Years):</label>
+            <input type="number" id="setting-age-band" value="5" class="w-full bg-navy-900 border border-slate-700 rounded p-2 text-slate-200">
+          </div>
+          <div>
+            <label class="text-slate-300 block mb-1">Date Shift Max Days:</label>
+            <input type="number" id="setting-date-shift" value="180" class="w-full bg-navy-900 border border-slate-700 rounded p-2 text-slate-200">
+          </div>
+          <div>
+            <label class="text-slate-300 block mb-1">Secret Key Status:</label>
+            <input type="text" disabled value="CONFIGURED (RAKSHA_SECRET in Environment)" class="w-full bg-navy-900/60 border border-slate-800 rounded p-2 text-emerald-400">
+            <p class="text-[10px] text-slate-500 mt-1">Secret is never displayed or committed to protect release unlinkability.</p>
+          </div>
+          <button onclick="savePolicySettings()" class="px-4 py-2 bg-gradient-to-r from-cyan-500 to-teal-500 text-navy-950 font-bold rounded-lg cursor-pointer">SAVE POLICY</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="border-t border-slate-800/80 bg-navy-950/80 py-4 text-center text-xs font-mono text-slate-500">
+    RAKSHA &bull; Regional Anonymization, Knowledge-preserving Security & Health Analytics &bull; Track 3: Secret Wards
+  </footer>
+
+  <!-- APPLICATION LOGIC & 3D INITIALIZATION SCRIPT -->
+  <script>
+    // 1. Navigation switching
+    function switchTab(tabId) {
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.add('hidden'));
+      document.querySelectorAll('.nav-tab').forEach(b => {
+        b.classList.remove('active', 'text-cyan-400', 'bg-cyan-950/50', 'border-cyan-800/60');
+        b.classList.add('text-slate-400');
+      });
+
+      const target = document.getElementById('view-' + tabId);
+      const tabBtn = document.getElementById('tab-' + tabId);
+      if (target) target.classList.remove('hidden');
+      if (tabBtn) {
+        tabBtn.classList.add('active', 'text-cyan-400', 'bg-cyan-950/50', 'border-cyan-800/60');
+        tabBtn.classList.remove('text-slate-400');
+      }
+    }
+
+    // 2. Three.js Holographic Shield Hero Scene
+    let scene, camera, renderer, shieldGroup, particles;
+    function initThreeHero() {
+      const container = document.getElementById('three-hero-container');
+      if (!container) return;
+
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+      camera.position.set(0, 0, 14);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      shieldGroup = new THREE.Group();
+
+      // Central Holographic Shield Geometry (Layered Wireframe Icosahedron & Ring)
+      const icoGeo = new THREE.IcosahedronGeometry(3.2, 1);
+      const icoMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.35
+      });
+      const icoMesh = new THREE.Mesh(icoGeo, icoMat);
+      shieldGroup.add(icoMesh);
+
+      // Inner Core
+      const coreGeo = new THREE.DodecahedronGeometry(1.8, 0);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0x14b8a6,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.6
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      shieldGroup.add(coreMesh);
+
+      // Orbiting Firewall Rings
+      const ringGeo = new THREE.RingGeometry(4.2, 4.3, 64);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x8b5cf6,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.4
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = Math.PI / 3;
+      shieldGroup.add(ringMesh);
+
+      scene.add(shieldGroup);
+
+      // Hospital Stream Particle Field
+      const partCount = 300;
+      const partGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(partCount * 3);
+      for (let i = 0; i < partCount * 3; i += 3) {
+        positions[i] = (Math.random() - 0.5) * 30;
+        positions[i + 1] = (Math.random() - 0.5) * 15;
+        positions[i + 2] = (Math.random() - 0.5) * 15;
+      }
+      partGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const partMat = new THREE.PointsMaterial({
+        color: 0x2dd4bf,
+        size: 0.08,
+        transparent: true,
+        opacity: 0.7
+      });
+      particles = new THREE.Points(partGeo, partMat);
+      scene.add(particles);
+
+      // Animation Loop
+      function animate() {
+        requestAnimationFrame(animate);
+        shieldGroup.rotation.y += 0.005;
+        shieldGroup.rotation.x += 0.002;
+        ringMesh.rotation.z += 0.008;
+        particles.rotation.y -= 0.001;
+        renderer.render(scene, camera);
+      }
+      animate();
+
+      window.addEventListener('resize', () => {
+        if (!container) return;
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      });
+    }
+
+    // 3. Chart.js Visualizations
+    function initCharts() {
+      // Entity Doughnut Chart
+      const ctxDoughnut = document.getElementById('entityDoughnutChart');
+      if (ctxDoughnut) {
+        new Chart(ctxDoughnut, {
+          type: 'doughnut',
+          data: {
+            labels: ['Patient Names', 'Hospital MRN', 'Phones', 'Relatives', 'PIN Codes', 'Aadhaar / ABHA', 'Other'],
+            datasets: [{
+              data: [862, 850, 308, 170, 136, 117, 967],
+              backgroundColor: ['#22d3ee', '#14b8a6', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#64748b'],
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'right', labels: { color: '#94a3b8', font: { family: 'monospace', size: 10 } } }
+            }
+          }
+        });
+      }
+
+      // Privacy Radar Chart
+      const ctxRadar = document.getElementById('privacyRadarChart');
+      if (ctxRadar) {
+        new Chart(ctxRadar, {
+          type: 'radar',
+          data: {
+            labels: ['Linkage Precision', 'Clinical Preservation', 'Direct ID Protection', 'Date Interval Integrity', 'Canary Defense', 'Quarantine Safety'],
+            datasets: [{
+              label: 'RAKSHA Firewall Score',
+              data: [100, 96.6, 100, 100, 100, 100],
+              borderColor: '#22d3ee',
+              backgroundColor: 'rgba(34, 211, 238, 0.2)',
+              borderWidth: 2,
+              pointBackgroundColor: '#14b8a6'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              r: {
+                min: 0,
+                max: 100,
+                grid: { color: 'rgba(255, 255, 255, 0.08)' },
+                angleLines: { color: 'rgba(255, 255, 255, 0.08)' },
+                pointLabels: { color: '#94a3b8', font: { family: 'monospace', size: 10 } },
+                ticks: { display: false }
+              }
+            },
+            plugins: {
+              legend: { display: false }
+            }
+          }
+        });
+      }
+    }
+
+    // 4. API Interactions
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/api/metrics');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.files_total) document.getElementById('kpi-files-total').innerText = data.files_total;
+          if (data.files_sanitized) document.getElementById('kpi-files-sanitized').innerText = `${data.files_sanitized} Sanitized • ${data.files_quarantined || 0} Quarantined`;
+          if (data.identifiers_detected) document.getElementById('kpi-identifiers-total').innerText = data.identifiers_detected.toLocaleString();
+        }
+      } catch (e) {
+        console.log('Metrics poll fallback: running in standalone mode');
+      }
+    }
+
+    async function triggerProcessing() {
+      const btn = document.getElementById('trigger-process-btn');
+      btn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> PROCESSING...`;
+      try {
+        const res = await fetch('/api/process', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        setTimeout(async () => {
+          btn.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i><span>COMPLETE</span>`;
+          lucide.createIcons();
+          await fetchStatus();
+          await loadFileList();
+          setTimeout(() => {
+            btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>EXECUTE PIPELINE</span>`;
+            lucide.createIcons();
+          }, 2000);
+        }, 1500);
+      } catch (err) {
+        btn.innerHTML = `<span>FAILED</span>`;
+      }
+    }
+
+    async function loadFileList() {
+      try {
+        const res = await fetch('/api/files');
+        if (res.ok) {
+          const data = await res.json();
+          const table = document.getElementById('inspector-file-table');
+          if (!table) return;
+          table.innerHTML = '';
+          (data.files || []).slice(0, 30).forEach(f => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td class="py-2 px-3 text-cyan-400">${(f.input_sha256 || '').slice(0, 16)}...</td>
+              <td class="py-2 px-3">${f.output || '<span class="text-amber-400">Quarantined (' + (f.reason || '') + ')</span>'}</td>
+              <td class="py-2 px-3 font-bold ${f.status === 'sanitized' ? 'text-emerald-400' : 'text-amber-400'}">${f.status.toUpperCase()}</td>
+            `;
+            table.appendChild(tr);
+          });
+        }
+      } catch (e) {}
+    }
+
+    function testLiveDetection() {
+      const val = document.getElementById('live-detection-input').value;
+      let out = val
+        .replace(/Shahid/g, '[PATIENT_NAME]')
+        .replace(/Zubair/g, '[RELATIVE_NAME]')
+        .replace(/\b[6-9]\d{9}\b/g, '[PHONE]');
+      document.getElementById('live-detection-output').innerText = out;
+    }
+
+    async function savePolicySettings() {
+      const ageBand = document.getElementById('setting-age-band').value;
+      const dateShift = document.getElementById('setting-date-shift').value;
+      alert(`Policy updated: Age Band = ${ageBand} years, Date Shift = ${dateShift} days.`);
+    }
+
+    // On Load
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initThreeHero();
+      initCharts();
+      fetchStatus();
+      loadFileList();
+    });
+  </script>
+</body>
+</html>

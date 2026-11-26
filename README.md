@@ -100,10 +100,10 @@ Indian healthcare records present unique linguistic challenges:
   Cross-hospital records often share primary identifiers (UHID, MRN, National Health IDs, verified phone numbers). A naive transitive closure causes catastrophic cascading merges if an administrative file lists multiple patients. RAKSHA enforces a multi-patient document guard: files containing multiple distinct hospital IDs are indexed by record location only, completely eliminating false merges.
 - **Deterministic Keyed Pseudonyms:**
   Pseudonyms are computed as:
-  $$\text{Pseudonym} = \text{Crockford32}(\text{HMAC-SHA256}(K_{\text{secret}}, \text{"identity|" } \parallel \text{CanonicalID}))$$
+  `Pseudonym = Crockford32(HMAC-SHA256(K_secret, "identity|" || CanonicalID))`
   Formatting: `PSN-` followed by an 8-character Crockford Base32 string (excluding confusing characters I, L, O, U).
 - **Consistent Date Shifting:**
-  Each linked patient receives a deterministic integer offset in the range $[-365, +365]$ derived from $\text{HMAC-SHA256}(K_{\text{secret}}, \text{"shift|" } \parallel \text{CanonicalID})$. All chronological records for the same patient are shifted by the exact same delta, preserving longitudinal intervals and treatment timelines.
+  Each linked patient receives a deterministic integer offset in the range `[-365, +365]` derived from `HMAC-SHA256(K_secret, "shift|" || CanonicalID)`. All chronological records for the same patient are shifted by the exact same delta, preserving longitudinal intervals and treatment timelines.
 
 ---
 
