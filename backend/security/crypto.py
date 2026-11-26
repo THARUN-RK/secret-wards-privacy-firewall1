@@ -56,6 +56,20 @@ def derive_date_shift_days(patient_key: str, max_days: int = 180, secret: bytes 
     return v if v != 0 else 1
 
 
+def derive_safe_filename_token(
+    rel_path: str,
+    file_sha: str,
+    secret: bytes | None = None,
+) -> str:
+    """Derive a deterministic keyed HMAC-SHA256 filename token (12 hex chars).
+
+    Domain separation: filename|
+    """
+    key = secret if secret is not None else get_secret()
+    payload = f"filename|{rel_path}|{file_sha}".encode("utf-8")
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()[:12]
+
+
 def sha256_bytes(data: bytes) -> str:
     """Compute SHA-256 hex digest of raw bytes."""
     return hashlib.sha256(data).hexdigest()

@@ -45,7 +45,12 @@ from backend.privacy.generalization import (
     suppress_rare_quasi_identifiers,
 )
 from backend.privacy.pseudonyms import get_patient_pseudonym
-from backend.security.crypto import derive_date_shift_days, get_secret, sha256_bytes
+from backend.security.crypto import (
+    derive_date_shift_days,
+    derive_safe_filename_token,
+    get_secret,
+    sha256_bytes,
+)
 from backend.validation.gate import scan_sanitized_output
 
 # Regex for detecting PII inside filenames
@@ -136,12 +141,12 @@ def sanitize_relative_path(
     if not (has_phone or has_name or has_mrn or has_direct_id):
         return rel_path, False
 
-    clean_name = fname
-    if has_phone:
-        clean_name = PHONE_IN_FNAME.sub("report", clean_name)
-    if has_name or has_mrn or has_direct_id:
-        clean_name = f"doc_{file_sha[:10]}{p.suffix}"
+    try:
+        token = derive_safe_filename_token(rel_path, file_sha)
+    except RuntimeError:
+        token = file_sha[:12]
 
+    clean_name = f"doc_{token}{p.suffix}"
     safe_rel = (p.parent / clean_name).as_posix()
     return safe_rel, True
 

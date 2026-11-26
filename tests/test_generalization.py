@@ -154,6 +154,46 @@ class TestGeneralizationAndSecurity(unittest.TestCase):
             self.assertIn("file_too_large", reasons)
             self.assertFalse((out / "sanitized" / "oversized_note.txt").exists())
 
+    def test_keyed_hmac_filename_sanitization_secret_sensitivity_and_records_alignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            inp = tmp_path / "input"
+            (inp / "lab").mkdir(parents=True)
+            (inp / "clean").mkdir(parents=True)
+
+            (inp / "lab" / "7585697553_report_0010.json").write_text(
+                json.dumps({"patient": {"name": "Asha Rajput", "phone": "7585697553"}}),
+                encoding="utf-8",
+            )
+            (inp / "clean" / "protocol.txt").write_text("Paracetamol 650 mg.\n", encoding="utf-8")
+
+            os.environ["RAKSHA_SECRET"] = "fname-secret-alpha"
+            rep1 = RakshaPipeline().run(inp, tmp_path / "out1")
+            rep1_dup = RakshaPipeline().run(inp, tmp_path / "out1_dup")
+
+            os.environ["RAKSHA_SECRET"] = "fname-secret-beta"
+            rep2 = RakshaPipeline().run(inp, tmp_path / "out2")
+
+            out1_files = {f["output"] for f in rep1["files"]}
+            out1_dup_files = {f["output"] for f in rep1_dup["files"]}
+            out2_files = {f["output"] for f in rep2["files"]}
+
+            # Deterministic under same secret, different under different secret
+            self.assertEqual(out1_files, out1_dup_files)
+            self.assertNotEqual(out1_files, out2_files)
+            # Safe filename preserved unchanged
+            self.assertIn("sanitized/clean/protocol.txt", out1_files)
+            # Sensitive phone/MRN filenames never appear in report.json or records.jsonl
+            rep1_str = (tmp_path / "out1" / "report.json").read_text(encoding="utf-8")
+            rec1_str = (tmp_path / "out1" / "records.jsonl").read_text(encoding="utf-8")
+            self.assertNotIn("7585697553", rep1_str)
+            self.assertNotIn("7585697553", rec1_str)
+            # records.jsonl file paths match existing sanitized/ files on disk
+            for line in rec1_str.splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    self.assertTrue((tmp_path / "out1" / rec["file"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
