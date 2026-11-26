@@ -169,6 +169,36 @@ class TestFastApiDeployment(unittest.TestCase):
         self.assertIn("डॉक्टर अमित वर्मा", data["sanitized"])
         self.assertEqual(data["detections"].get("PATIENT_NAME"), 1)
 
+    def test_jsonl_upload_sanitization_and_malformed_jsonl_quarantine(self):
+        good_jsonl = (
+            json.dumps({"patient_name": "Priya Nair", "phone": "9876543210", "diagnosis": "Parkinson's disease"}) + "\n"
+            + json.dumps({"patient_name": "Rahul Sharma", "phone": "9811223344", "medication": "Paracetamol 650 mg"}) + "\n"
+        ).encode("utf-8")
+        bad_jsonl = b'{"patient_name": "Test"}\n{broken line\n'
+        res = self.client.post(
+            "/api/upload",
+            files=[
+                ("files", ("records.jsonl", good_jsonl, "application/x-ndjson")),
+                ("files", ("bad.jsonl", bad_jsonl, "application/x-ndjson")),
+            ],
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        sid = data["session_id"]
+        self.assertEqual(data["report"]["counts"]["files_sanitized"], 1)
+        self.assertEqual(data["report"]["counts"]["files_quarantined"], 1)
+
+        dl = self.client.get(f"/api/download/file?file=sanitized/records.jsonl&session_id={sid}")
+        self.assertEqual(dl.status_code, 200)
+        self.assertNotIn("Priya Nair", dl.text)
+        self.assertNotIn("9876543210", dl.text)
+        self.assertIn("Parkinson's disease", dl.text)
+        self.assertIn("Paracetamol 650 mg", dl.text)
+
+        q = self.client.get(f"/api/quarantine?session_id={sid}")
+        self.assertEqual(q.status_code, 200)
+        self.assertEqual(q.json()["reasons"].get("malformed_jsonl"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

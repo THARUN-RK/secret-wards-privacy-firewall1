@@ -321,7 +321,7 @@ class RakshaPipeline:
             entry = {"input_sha256": sha}
 
             # Check format support
-            if ext not in (".csv", ".tsv", ".json", ".txt"):
+            if ext not in (".csv", ".tsv", ".json", ".jsonl", ".txt"):
                 entry.update(output=None, status="quarantined", reason="unsupported_format")
                 file_entries.append(entry)
                 self.stats.files_quarantined += 1
@@ -445,6 +445,44 @@ class RakshaPipeline:
                         "data": data,
                         "sha": sha,
                         "entry": entry
+                    }
+
+                elif ext == ".jsonl":
+                    lines = [ln for ln in text.splitlines() if ln.strip()]
+                    if not lines:
+                        entry.update(output=None, status="quarantined", reason="empty_file")
+                        file_entries.append(entry)
+                        self.stats.files_quarantined += 1
+                        continue
+                    parsed_lines: list[Any] = []
+                    malformed_jsonl = False
+                    for ln in lines:
+                        try:
+                            obj = json.loads(ln)
+                        except Exception:
+                            malformed_jsonl = True
+                            break
+                        parsed_lines.append(obj)
+                    if malformed_jsonl:
+                        entry.update(output=None, status="quarantined", reason="malformed_jsonl")
+                        file_entries.append(entry)
+                        self.stats.files_quarantined += 1
+                        continue
+
+                    for idx_ln, obj in enumerate(parsed_lines):
+                        rec_id = f"{rel}#line:{idx_ln}"
+                        sf = obj if isinstance(obj, dict) else None
+                        self.resolver.register_record(
+                            rec_id,
+                            text=json.dumps(obj, ensure_ascii=False),
+                            structured_fields=sf,
+                        )
+
+                    parsed_files[rel] = {
+                        "type": "jsonl",
+                        "lines": parsed_lines,
+                        "sha": sha,
+                        "entry": entry,
                     }
 
                 else:  # .txt note
@@ -668,6 +706,31 @@ class RakshaPipeline:
 
                     final_text = json.dumps(cleaned_data, ensure_ascii=False, indent=2) + "\n"
                     out_dest.write_text(final_text, encoding="utf-8")
+
+                elif item["type"] == "jsonl":
+                    max_shift = int(self.policy.get("date_shift_max_days", 180))
+                    out_lines: list[str] = []
+                    for idx_ln, obj in enumerate(item["lines"]):
+                        rec_id = f"{rel}#line:{idx_ln}"
+                        canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
+                        pid = get_patient_pseudonym(canon_key)
+                        shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
+
+                        cleaned_obj = self.detector.clean_structured_value(
+                            obj, patient_pseudonym=pid, date_shift_days=shift_days
+                        )
+                        out_lines.append(json.dumps(cleaned_obj, ensure_ascii=False))
+                        exported_records.append({
+                            "file": f"sanitized/{safe_rel}",
+                            "loc": f"line:{idx_ln}",
+                            "patient": pid if not is_clean_folder else None,
+                        })
+                        self.stats.records_processed += 1
+                        if pid and not is_clean_folder:
+                            self.stats.records_linked += 1
+
+                    final_text = "\n".join(out_lines) + "\n"
+                    out_dest.write_text(final_text, encoding="utf-8", newline="")
 
                 else:  # TXT note
                     rec_id = f"{rel}#doc"

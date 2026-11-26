@@ -36,7 +36,7 @@ from backend.detection.multilingual import DetectionEngine
 ACTIVE_POLICY_PATH = HERE / "config" / "policy.yaml"
 SESSION_ROOT = Path(tempfile.gettempdir()) / "raksha_sessions"
 SESSION_ID_RE = re.compile(r"^[a-f0-9]{32}$")
-ALLOWED_UPLOAD_EXTENSIONS = {".csv", ".tsv", ".json", ".txt"}
+ALLOWED_UPLOAD_EXTENSIONS = {".csv", ".tsv", ".json", ".jsonl", ".txt"}
 
 MAX_UPLOAD_FILES = int(os.environ.get("RAKSHA_MAX_UPLOAD_FILES", "100"))
 MAX_FILE_BYTES = int(os.environ.get("RAKSHA_MAX_FILE_MB", "10")) * 1024 * 1024

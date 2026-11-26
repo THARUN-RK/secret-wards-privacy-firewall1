@@ -410,81 +410,138 @@
         <div>
           <h2 class="text-xl font-bold text-white flex items-center space-x-2">
             <i data-lucide="database" class="w-5 h-5 text-cyan-400"></i>
-            <span>Multi-Format Ingestion & Quarantine Engine</span>
+            <span>Multi-Format Ingestion &amp; Quarantine Engine</span>
           </h2>
-          <p class="text-sm text-slate-400">Robust parsing for CSV, TSV, JSON, FHIR R4, and TXT notes across UTF-8, UTF-16, and cp1252.</p>
+          <p class="text-sm text-slate-400">Upload CSV, TSV, JSON, JSONL, FHIR R4, or TXT datasets across UTF-8, UTF-16, and cp1252 encodings.</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
             <span class="text-xs text-slate-400 font-mono">SUPPORTED FORMATS</span>
-            <p class="text-sm font-bold text-slate-200 mt-1">.csv, .tsv, .json, .txt (FHIR R4 Bundles)</p>
+            <p class="text-sm font-bold text-slate-200 mt-1">.csv, .tsv, .json, .jsonl, .txt (FHIR R4 Bundles)</p>
           </div>
           <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
-            <span class="text-xs text-slate-400 font-mono">ENCODINGS AUTO-RESOLVED</span>
-            <p class="text-sm font-bold text-slate-200 mt-1">UTF-8, UTF-8 BOM, UTF-16 LE/BE, cp1252</p>
+            <span class="text-xs text-slate-400 font-mono">LIMITS &amp; ISOLATION</span>
+            <p class="text-sm font-bold text-slate-200 mt-1">Max 10 MB/file &bull; 25 MB/batch &bull; Per-session sandbox</p>
           </div>
           <div class="bg-navy-900/60 p-4 rounded-xl border border-slate-800">
             <span class="text-xs text-slate-400 font-mono">QUARANTINE BEHAVIOR</span>
-            <p class="text-sm font-bold text-amber-400 mt-1">Zero raw leak: Safe isolation of unsupported</p>
+            <p class="text-sm font-bold text-amber-400 mt-1">Zero raw leak: Safe isolation of malformed/unsafe</p>
           </div>
         </div>
 
-        <!-- Quarantine Table -->
+        <!-- UPLOAD DATASET SECTION -->
+        <div class="border border-cyan-500/30 bg-navy-900/50 rounded-2xl p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                <i data-lucide="upload-cloud" class="w-5 h-5 text-cyan-400"></i>
+                <span>Upload Dataset</span>
+              </h3>
+              <p class="text-xs text-slate-400">Drag and drop files here or browse. Preview first 15 rows before executing the privacy firewall.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 font-mono text-xs">
+              <label class="px-3.5 py-2 bg-navy-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 rounded-lg cursor-pointer flex items-center space-x-2">
+                <i data-lucide="file-plus" class="w-4 h-4"></i>
+                <span>Select Files</span>
+                <input id="ingestion-file-input" type="file" multiple accept=".csv,.tsv,.json,.jsonl,.txt" class="hidden" onchange="addIngestionFiles(this.files); this.value='';">
+              </label>
+              <input id="ingestion-replace-input" type="file" accept=".csv,.tsv,.json,.jsonl,.txt" class="hidden" onchange="handleReplaceFile(this.files); this.value='';">
+              <button id="ingestion-execute-btn" onclick="executeIngestionUpload()" class="px-4 py-2 bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-navy-950 font-bold rounded-lg transition-all shadow-md shadow-cyan-500/20 flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                <span>Execute Pipeline</span>
+              </button>
+              <a id="ingestion-download-zip-btn" href="#" onclick="return downloadSessionBundle(event)" class="hidden px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg flex items-center space-x-1.5">
+                <i data-lucide="archive" class="w-4 h-4"></i>
+                <span>Download Sanitized (.zip)</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Drag & Drop Zone -->
+          <div id="ingestion-dropzone"
+               ondragover="handleIngestionDragOver(event)"
+               ondragleave="handleIngestionDragLeave(event)"
+               ondrop="handleIngestionDrop(event)"
+               class="border-2 border-dashed border-slate-700 hover:border-cyan-400/70 rounded-xl p-6 text-center transition-colors bg-navy-950/50 cursor-pointer"
+               onclick="document.getElementById('ingestion-file-input').click()">
+            <i data-lucide="upload" class="w-7 h-7 text-cyan-400 mx-auto mb-2"></i>
+            <p class="text-xs font-mono text-slate-300">Drop <span class="text-cyan-300 font-bold">CSV, TSV, JSON, JSONL, or TXT</span> files here, or click to select</p>
+            <p class="text-[11px] font-mono text-slate-500 mt-1">Client-side preview never transmits raw data until you click Execute Pipeline</p>
+          </div>
+
+          <!-- Validation / Status Message (no raw PII) -->
+          <div id="ingestion-status-msg" class="hidden text-xs font-mono px-3.5 py-2 rounded-lg border"></div>
+
+          <!-- Selected Files Queue -->
+          <div id="ingestion-selected-wrap" class="hidden space-y-2">
+            <h4 class="text-xs font-mono font-bold text-slate-300 uppercase">Selected Files</h4>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono text-slate-300">
+                <thead class="bg-navy-800/80 border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th class="py-2 px-3">Filename</th>
+                    <th class="py-2 px-3">Format</th>
+                    <th class="py-2 px-3">Size</th>
+                    <th class="py-2 px-3">Validation</th>
+                    <th class="py-2 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="ingestion-selected-tbody" class="divide-y divide-slate-800/60"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- First 10-20 Rows Structured Preview -->
+          <div id="ingestion-preview-wrap" class="hidden space-y-2 border-t border-slate-800 pt-4">
+            <div class="flex items-center justify-between">
+              <h4 id="ingestion-preview-title" class="text-xs font-mono font-bold text-cyan-300">Preview (First 15 Rows)</h4>
+              <button onclick="document.getElementById('ingestion-preview-wrap').classList.add('hidden')" class="text-[11px] font-mono text-slate-400 hover:text-white">Close Preview</button>
+            </div>
+            <div id="ingestion-preview-body" class="overflow-x-auto max-h-64 overflow-y-auto bg-navy-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300"></div>
+          </div>
+
+          <!-- Real Processing Results Panel -->
+          <div id="ingestion-results-wrap" class="hidden space-y-3 border-t border-slate-800 pt-4">
+            <h4 class="text-xs font-mono font-bold text-emerald-400 uppercase">Pipeline Execution Results</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+              <div class="p-3 bg-navy-950/70 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block">DETECTED PII</span>
+                <span id="ing-res-pii" class="text-lg font-bold text-teal-300">0</span>
+              </div>
+              <div class="p-3 bg-navy-950/70 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block">LINKED PATIENTS</span>
+                <span id="ing-res-linked" class="text-lg font-bold text-violet-300">0</span>
+              </div>
+              <div class="p-3 bg-navy-950/70 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block">SANITIZED RECORDS</span>
+                <span id="ing-res-sanitized" class="text-lg font-bold text-cyan-300">0</span>
+              </div>
+              <div class="p-3 bg-navy-950/70 rounded-lg border border-slate-800">
+                <span class="text-slate-400 block">QUARANTINED FILES</span>
+                <span id="ing-res-quarantined" class="text-lg font-bold text-amber-400">0</span>
+              </div>
+            </div>
+            <div id="ing-res-entity-chips" class="flex flex-wrap gap-2 text-[11px] font-mono"></div>
+            <div id="ing-res-downloads" class="flex flex-wrap gap-2 text-xs font-mono pt-1"></div>
+          </div>
+        </div>
+
+        <!-- Dynamic Quarantine Table -->
         <div class="space-y-3">
-          <h3 class="text-sm font-bold text-slate-300">Quarantined Files Analysis (dev/input/misc)</h3>
+          <h3 class="text-sm font-bold text-slate-300">Session Quarantine Report</h3>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs font-mono text-slate-300">
               <thead class="bg-navy-800/80 border-b border-slate-800 text-slate-400">
                 <tr>
-                  <th class="py-2 px-3">File Path</th>
-                  <th class="py-2 px-3">Identified Type</th>
+                  <th class="py-2 px-3">Input SHA-256</th>
                   <th class="py-2 px-3">Quarantine Reason</th>
                   <th class="py-2 px-3">Status</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-800/60">
+              <tbody id="quarantine-table-tbody" class="divide-y divide-slate-800/60">
                 <tr>
-                  <td class="py-2 px-3">misc/scanned_discharge.pdf</td>
-                  <td class="py-2 px-3">Binary PDF</td>
-                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/hl7_cda_discharge.xml</td>
-                  <td class="py-2 px-3">XML Document</td>
-                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/photo_rx.jpg</td>
-                  <td class="py-2 px-3">JPEG Image</td>
-                  <td class="py-2 px-3 text-amber-400">unsupported_format</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/corrupt_bytes_note.txt</td>
-                  <td class="py-2 px-3">Binary Corruption</td>
-                  <td class="py-2 px-3 text-amber-400">undecodable_text</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/truncated_opd.json</td>
-                  <td class="py-2 px-3">Truncated JSON</td>
-                  <td class="py-2 px-3 text-amber-400">malformed_json</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/deep_export.json</td>
-                  <td class="py-2 px-3">1500-Depth Nested JSON</td>
-                  <td class="py-2 px-3 text-amber-400">excessive_depth (>500)</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
-                </tr>
-                <tr>
-                  <td class="py-2 px-3">misc/empty_export.csv</td>
-                  <td class="py-2 px-3">0-Byte File</td>
-                  <td class="py-2 px-3 text-amber-400">empty_file</td>
-                  <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+                  <td colspan="3" class="py-3 px-3 text-center text-slate-500">No quarantined files in current session.</td>
                 </tr>
               </tbody>
             </table>
@@ -1342,6 +1399,357 @@
       });
     }
 
+    const ALLOWED_INGESTION_EXTS = ['.csv', '.tsv', '.json', '.jsonl', '.txt'];
+    const MAX_INGESTION_FILE_BYTES = 10 * 1024 * 1024;
+    const MAX_INGESTION_TOTAL_BYTES = 25 * 1024 * 1024;
+    let ingestionFiles = [];
+    let replaceTargetIdx = -1;
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function getExt(name) {
+      const i = name.lastIndexOf('.');
+      return i >= 0 ? name.slice(i).toLowerCase() : '';
+    }
+
+    function setIngestionStatus(msg, tone = 'info') {
+      const el = document.getElementById('ingestion-status-msg');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden', 'text-emerald-300', 'border-emerald-700', 'bg-emerald-950/50',
+        'text-amber-300', 'border-amber-700', 'bg-amber-950/50', 'text-cyan-300', 'border-cyan-700', 'bg-navy-950/70');
+      if (tone === 'error') {
+        el.classList.add('text-amber-300', 'border-amber-700', 'bg-amber-950/50');
+      } else if (tone === 'success') {
+        el.classList.add('text-emerald-300', 'border-emerald-700', 'bg-emerald-950/50');
+      } else {
+        el.classList.add('text-cyan-300', 'border-cyan-700', 'bg-navy-950/70');
+      }
+      el.innerText = msg;
+    }
+
+    function validateSingleFile(file) {
+      const ext = getExt(file.name);
+      if (!ALLOWED_INGESTION_EXTS.includes(ext)) {
+        return { ok: false, reason: `Unsupported type (${ext || 'none'})` };
+      }
+      if (file.size === 0) {
+        return { ok: false, reason: 'Empty file (0 bytes)' };
+      }
+      if (file.size > MAX_INGESTION_FILE_BYTES) {
+        return { ok: false, reason: 'Exceeds 10 MB limit' };
+      }
+      return { ok: true, reason: 'Valid' };
+    }
+
+    function addIngestionFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      if (!incoming.length) return;
+      let rejected = 0;
+      for (const f of incoming) {
+        const check = validateSingleFile(f);
+        if (!check.ok) {
+          rejected += 1;
+          setIngestionStatus(`Skipped "${f.name}": ${check.reason}.`, 'error');
+          continue;
+        }
+        const existingIdx = ingestionFiles.findIndex(x => x.name === f.name);
+        if (existingIdx >= 0) {
+          ingestionFiles[existingIdx] = f;
+        } else {
+          ingestionFiles.push(f);
+        }
+      }
+      const totalBytes = ingestionFiles.reduce((acc, f) => acc + f.size, 0);
+      if (totalBytes > MAX_INGESTION_TOTAL_BYTES) {
+        setIngestionStatus('Total batch size exceeds 25 MB limit. Please remove some files.', 'error');
+      } else if (!rejected) {
+        setIngestionStatus(`Staged ${ingestionFiles.length} valid file(s) (${formatBytes(totalBytes)}).`, 'info');
+      }
+      renderIngestionQueue();
+      if (ingestionFiles.length > 0) {
+        previewIngestionFile(ingestionFiles.length - 1);
+      }
+    }
+
+    function handleIngestionDragOver(e) {
+      e.preventDefault();
+      document.getElementById('ingestion-dropzone')?.classList.add('border-cyan-400', 'bg-navy-900/80');
+    }
+
+    function handleIngestionDragLeave(e) {
+      e.preventDefault();
+      document.getElementById('ingestion-dropzone')?.classList.remove('border-cyan-400', 'bg-navy-900/80');
+    }
+
+    function handleIngestionDrop(e) {
+      e.preventDefault();
+      handleIngestionDragLeave(e);
+      if (e.dataTransfer?.files?.length) {
+        addIngestionFiles(e.dataTransfer.files);
+      }
+    }
+
+    function removeIngestionFile(idx) {
+      ingestionFiles.splice(idx, 1);
+      renderIngestionQueue();
+      if (!ingestionFiles.length) {
+        document.getElementById('ingestion-preview-wrap')?.classList.add('hidden');
+        setIngestionStatus('');
+      }
+    }
+
+    function triggerReplaceIngestionFile(idx) {
+      replaceTargetIdx = idx;
+      document.getElementById('ingestion-replace-input')?.click();
+    }
+
+    function handleReplaceFile(fileList) {
+      const f = fileList?.[0];
+      if (!f || replaceTargetIdx < 0 || replaceTargetIdx >= ingestionFiles.length) return;
+      const check = validateSingleFile(f);
+      if (!check.ok) {
+        setIngestionStatus(`Cannot replace with "${f.name}": ${check.reason}.`, 'error');
+        replaceTargetIdx = -1;
+        return;
+      }
+      ingestionFiles[replaceTargetIdx] = f;
+      const previewIdx = replaceTargetIdx;
+      replaceTargetIdx = -1;
+      setIngestionStatus(`Replaced file with "${f.name}" (${formatBytes(f.size)}).`, 'info');
+      renderIngestionQueue();
+      previewIngestionFile(previewIdx);
+    }
+
+    function renderIngestionQueue() {
+      const wrap = document.getElementById('ingestion-selected-wrap');
+      const tbody = document.getElementById('ingestion-selected-tbody');
+      if (!wrap || !tbody) return;
+      if (!ingestionFiles.length) {
+        wrap.classList.add('hidden');
+        tbody.innerHTML = '';
+        return;
+      }
+      wrap.classList.remove('hidden');
+      tbody.innerHTML = '';
+      ingestionFiles.forEach((f, idx) => {
+        const ext = getExt(f.name).replace('.', '').toUpperCase() || 'UNKNOWN';
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-navy-800/40';
+        tr.innerHTML = `
+          <td class="py-2 px-3 text-slate-200">${escapeHtml(f.name)}</td>
+          <td class="py-2 px-3 text-cyan-300 font-bold">${escapeHtml(ext)}</td>
+          <td class="py-2 px-3 text-slate-400">${escapeHtml(formatBytes(f.size))}</td>
+          <td class="py-2 px-3 text-emerald-400">READY</td>
+          <td class="py-2 px-3 text-right space-x-2">
+            <button onclick="previewIngestionFile(${idx})" class="text-cyan-300 hover:underline cursor-pointer">Preview</button>
+            <button onclick="triggerReplaceIngestionFile(${idx})" class="text-teal-300 hover:underline cursor-pointer">Replace</button>
+            <button onclick="removeIngestionFile(${idx})" class="text-rose-400 hover:underline cursor-pointer">Remove</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function parseDelimitedLine(line, delim) {
+      const cells = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === delim && !inQuotes) {
+          cells.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur);
+      return cells;
+    }
+
+    async function previewIngestionFile(idx) {
+      const f = ingestionFiles[idx];
+      const wrap = document.getElementById('ingestion-preview-wrap');
+      const title = document.getElementById('ingestion-preview-title');
+      const body = document.getElementById('ingestion-preview-body');
+      if (!f || !wrap || !title || !body) return;
+
+      const ext = getExt(f.name);
+      title.innerText = `Preview (First 15 Rows): ${f.name} (${ext.replace('.', '').toUpperCase()})`;
+      wrap.classList.remove('hidden');
+      body.innerText = 'Loading local preview...';
+
+      try {
+        const slice = await f.slice(0, 128 * 1024).text();
+        if (ext === '.csv' || ext === '.tsv') {
+          const delim = ext === '.tsv' ? '\t' : ',';
+          const rawLines = slice.split(/\r?\n/).filter(l => l.trim().length > 0).slice(0, 16);
+          if (!rawLines.length) {
+            body.innerText = 'No rows detected.';
+            return;
+          }
+          const header = parseDelimitedLine(rawLines[0], delim);
+          const rows = rawLines.slice(1, 16).map(l => parseDelimitedLine(l, delim));
+          let html = '<table class="w-full text-left border-collapse text-[11px]"><thead><tr class="border-b border-slate-700 text-cyan-300">';
+          header.forEach(h => { html += `<th class="py-1.5 px-2">${escapeHtml(h)}</th>`; });
+          html += '</tr></thead><tbody class="divide-y divide-slate-800/70">';
+          rows.forEach(r => {
+            html += '<tr>';
+            header.forEach((_, cIdx) => { html += `<td class="py-1 px-2 text-slate-300">${escapeHtml(r[cIdx] ?? '')}</td>`; });
+            html += '</tr>';
+          });
+          html += '</tbody></table>';
+          body.innerHTML = html;
+        } else if (ext === '.json') {
+          const fullText = f.size <= 512 * 1024 ? await f.text() : slice;
+          const parsed = JSON.parse(fullText);
+          if (Array.isArray(parsed)) {
+            body.innerHTML = `<pre class="whitespace-pre-wrap">${escapeHtml(JSON.stringify(parsed.slice(0, 15), null, 2))}</pre>`;
+          } else if (parsed && typeof parsed === 'object') {
+            const previewObj = { ...parsed };
+            for (const [k, v] of Object.entries(previewObj)) {
+              if (Array.isArray(v) && v.length > 15) {
+                previewObj[k] = v.slice(0, 15);
+              }
+            }
+            body.innerHTML = `<pre class="whitespace-pre-wrap">${escapeHtml(JSON.stringify(previewObj, null, 2).slice(0, 6000))}</pre>`;
+          } else {
+            body.innerText = String(parsed);
+          }
+        } else if (ext === '.jsonl') {
+          const lines = slice.split(/\r?\n/).filter(l => l.trim().length > 0).slice(0, 15);
+          const objs = lines.map(l => JSON.parse(l));
+          body.innerHTML = `<pre class="whitespace-pre-wrap">${escapeHtml(JSON.stringify(objs, null, 2))}</pre>`;
+        } else {
+          const lines = slice.split(/\r?\n/).slice(0, 15).join('\n');
+          body.innerHTML = `<pre class="whitespace-pre-wrap">${escapeHtml(lines)}</pre>`;
+        }
+      } catch (err) {
+        body.innerHTML = '<span class="text-amber-400">Preview unavailable: file contains malformed structure (it will be safely quarantined on pipeline execution).</span>';
+      }
+    }
+
+    async function executeIngestionUpload() {
+      if (!ingestionFiles.length) {
+        setIngestionStatus('Please select or drop at least one CSV, TSV, JSON, JSONL, or TXT file first.', 'error');
+        return;
+      }
+      const totalBytes = ingestionFiles.reduce((acc, f) => acc + f.size, 0);
+      if (totalBytes > MAX_INGESTION_TOTAL_BYTES) {
+        setIngestionStatus('Total batch size exceeds 25 MB limit.', 'error');
+        return;
+      }
+      const btn = document.getElementById('ingestion-execute-btn');
+      const origHtml = btn.innerHTML;
+      btn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> RUNNING FIREWALL...`;
+      setIngestionStatus('Uploading to isolated session and executing RAKSHA Privacy Pipeline...', 'info');
+
+      try {
+        const form = new FormData();
+        ingestionFiles.forEach(f => form.append('files', f));
+        const res = await fetch(withSessionQuery('/api/upload'), {
+          method: 'POST',
+          body: form
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setIngestionStatus(`Execution failed: ${data.detail || data.error || res.statusText}`, 'error');
+          return;
+        }
+        if (data.session_id) setSessionId(data.session_id);
+        document.getElementById('ingestion-download-zip-btn')?.classList.remove('hidden');
+        await fetchStatus();
+        await loadFileList();
+        renderIngestionResults(data.report);
+        setIngestionStatus(
+          `Pipeline completed for ${data.report?.counts?.files_total ?? ingestionFiles.length} file(s): ` +
+          `${data.report?.counts?.files_sanitized ?? 0} sanitized, ${data.report?.counts?.files_quarantined ?? 0} quarantined.`,
+          'success'
+        );
+      } catch (err) {
+        setIngestionStatus('Failed to communicate with FastAPI backend.', 'error');
+      } finally {
+        btn.innerHTML = origHtml;
+        lucide.createIcons();
+      }
+    }
+
+    function renderIngestionResults(report) {
+      const wrap = document.getElementById('ingestion-results-wrap');
+      if (!wrap || !report) return;
+      wrap.classList.remove('hidden');
+      const cnts = report.counts || {};
+      document.getElementById('ing-res-pii').innerText = (cnts.identifiers_detected ?? 0).toLocaleString();
+      document.getElementById('ing-res-linked').innerText = (cnts.records_linked ?? 0).toLocaleString();
+      document.getElementById('ing-res-sanitized').innerText = (cnts.records_processed ?? 0).toLocaleString();
+      document.getElementById('ing-res-quarantined').innerText = (cnts.files_quarantined ?? 0).toLocaleString();
+
+      const chipsEl = document.getElementById('ing-res-entity-chips');
+      if (chipsEl) {
+        const entries = Object.entries(report.entities || {}).sort((a, b) => b[1] - a[1]);
+        chipsEl.innerHTML = entries.length
+          ? entries.map(([k, v]) => `<span class="px-2 py-0.5 rounded bg-navy-900 border border-slate-700 text-cyan-300">${escapeHtml(k)}: ${v}</span>`).join('')
+          : '<span class="text-slate-500">No PII entities detected.</span>';
+      }
+
+      const dlEl = document.getElementById('ing-res-downloads');
+      if (dlEl) {
+        const sanitizedFiles = (report.files || []).filter(f => f.status === 'sanitized' && f.output);
+        dlEl.innerHTML = `
+          <a href="#" onclick="return downloadSessionBundle(event)" class="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-bold">Download All (.zip)</a>
+          <a href="#" onclick="return openSessionExport('report.json', event)" class="px-3 py-1.5 rounded bg-navy-800 border border-slate-700 text-cyan-300">report.json</a>
+          <a href="#" onclick="return openSessionExport('records.jsonl', event)" class="px-3 py-1.5 rounded bg-navy-800 border border-slate-700 text-teal-300">records.jsonl</a>
+          ${sanitizedFiles.slice(0, 10).map(f =>
+            `<a href="${withSessionQuery('/api/download/file?file=' + encodeURIComponent(f.output))}" class="px-3 py-1.5 rounded bg-navy-800 border border-slate-700 text-slate-200 hover:border-cyan-400">${escapeHtml(f.output.replace('sanitized/', ''))}</a>`
+          ).join('')}
+        `;
+      }
+      renderQuarantineTable(report.files || []);
+    }
+
+    function renderQuarantineTable(files) {
+      const tbody = document.getElementById('quarantine-table-tbody');
+      if (!tbody) return;
+      const quarantined = (files || []).filter(f => f.status === 'quarantined');
+      if (!quarantined.length) {
+        tbody.innerHTML = '<tr><td colspan="3" class="py-3 px-3 text-center text-slate-500">No quarantined files in current session.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      quarantined.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="py-2 px-3 text-cyan-400">${escapeHtml((f.input_sha256 || '').slice(0, 20))}...</td>
+          <td class="py-2 px-3 text-amber-400">${escapeHtml(f.reason || 'unsafe_input')}</td>
+          <td class="py-2 px-3 text-amber-400 font-bold">QUARANTINED</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
     async function loadFileList() {
       try {
         const res = await fetch(withSessionQuery('/api/files'));
@@ -1349,6 +1757,7 @@
           const data = await res.json();
           cachedFiles = data.files || [];
           renderFileTable(cachedFiles);
+          renderQuarantineTable(cachedFiles);
         }
       } catch (e) {}
     }
