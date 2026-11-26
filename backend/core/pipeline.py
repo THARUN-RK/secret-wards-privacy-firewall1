@@ -37,7 +37,8 @@ from backend.privacy.generalization import (
     suppress_rare_quasi_identifiers,
 )
 from backend.privacy.pseudonyms import get_patient_pseudonym
-from backend.security.crypto import derive_date_shift_days, sha256_bytes
+from backend.security.crypto import derive_date_shift_days, get_secret, sha256_bytes
+from backend.validation.gate import scan_sanitized_output
 
 # Regex for detecting PII inside filenames
 PHONE_IN_FNAME = re.compile(r"(?<!\d)[6-9]\d{9}(?!\d)")
@@ -137,16 +138,42 @@ class RakshaPipeline:
 
     def run(self, input_dir: str | Path, output_dir: str | Path) -> dict[str, Any]:
         """Execute full pipeline on input directory and write to output directory."""
+        # Fail loudly if RAKSHA_SECRET is unset or empty before generating outputs
+        get_secret()
+
         t0 = time.monotonic()
         inp, out = Path(input_dir).resolve(), Path(output_dir).resolve()
         san = out / "sanitized"
         san.mkdir(parents=True, exist_ok=True)
+        resolved_san = san.resolve()
 
         sys.setrecursionlimit(10000)
 
-        # Collect and sort all input files deterministically
-        input_files = sorted(p for p in inp.rglob("*") if p.is_file())
-        self.stats.files_total = len(input_files)
+        max_file_bytes = int(self.policy.get("max_file_size_mb", 50)) * 1024 * 1024
+        max_json_depth = int(self.policy.get("max_json_depth", 500))
+
+        # Collect input files safely without following external symlinks
+        discovered: list[tuple[str, Path, bool]] = []
+        for dp, dn, fn in os.walk(inp, followlinks=False):
+            dn.sort()
+            # Exclude symlinked subdirectories from traversal while flagging symlink entries
+            safe_dirs = []
+            for dname in dn:
+                dpath = Path(dp) / dname
+                if dpath.is_symlink():
+                    rel_d = dpath.relative_to(inp).as_posix()
+                    discovered.append((rel_d, dpath, True))
+                else:
+                    safe_dirs.append(dname)
+            dn[:] = safe_dirs
+            for fname in sorted(fn):
+                fpath = Path(dp) / fname
+                rel_f = fpath.relative_to(inp).as_posix()
+                is_sym = fpath.is_symlink() or not fpath.resolve().is_relative_to(inp)
+                discovered.append((rel_f, fpath, is_sym))
+
+        discovered.sort(key=lambda x: x[0])
+        self.stats.files_total = len(discovered)
 
         file_entries: list[dict[str, Any]] = []
         exported_records: list[dict[str, Any]] = []
@@ -156,17 +183,77 @@ class RakshaPipeline:
         # =====================================================================
         parsed_files: dict[str, Any] = {}
 
-        for path in input_files:
-            rel = path.relative_to(inp).as_posix()
+        for rel, path, is_sym_escape in discovered:
+            if is_sym_escape:
+                entry = {
+                    "input_sha256": sha256_bytes(rel.encode("utf-8")),
+                    "output": None,
+                    "status": "quarantined",
+                    "reason": "symlink_escape",
+                }
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
+
+            if ".." in Path(rel).parts:
+                entry = {
+                    "input_sha256": sha256_bytes(rel.encode("utf-8")),
+                    "output": None,
+                    "status": "quarantined",
+                    "reason": "path_traversal",
+                }
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
+
+            try:
+                fsize = path.stat().st_size
+            except OSError:
+                entry = {
+                    "input_sha256": sha256_bytes(rel.encode("utf-8")),
+                    "output": None,
+                    "status": "quarantined",
+                    "reason": "unreadable_file",
+                }
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
+
+            if fsize > max_file_bytes:
+                import hashlib as _hl
+                h = _hl.sha256()
+                with open(path, "rb") as bf:
+                    for chunk in iter(lambda: bf.read(65536), b""):
+                        h.update(chunk)
+                entry = {
+                    "input_sha256": h.hexdigest(),
+                    "output": None,
+                    "status": "quarantined",
+                    "reason": "file_too_large",
+                }
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
+
             raw_bytes = path.read_bytes()
             sha = sha256_bytes(raw_bytes)
             ext = path.suffix.lower()
 
-            entry: dict[str, Any] = {"input_sha256": sha}
+            entry = {"input_sha256": sha}
 
             # Check format support
             if ext not in (".csv", ".tsv", ".json", ".txt"):
                 entry.update(output=None, status="quarantined", reason="unsupported_format")
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
+
+            # Check disguised binary / archive / zip-bomb magic headers
+            if raw_bytes.startswith((
+                b"PK\x03\x04", b"PK\x05\x06", b"\x1f\x8b", b"BZh", b"7z\xbc\xaf",
+                b"%PDF", b"MZ", b"\x7fELF", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff",
+            )):
+                entry.update(output=None, status="quarantined", reason="unsafe_binary_payload")
                 file_entries.append(entry)
                 self.stats.files_quarantined += 1
                 continue
@@ -234,7 +321,7 @@ class RakshaPipeline:
                         continue
 
                     def get_depth(d, cur=1):
-                        if cur > 500:
+                        if cur > max_json_depth:
                             raise RecursionError("excessive_depth")
                         if isinstance(d, dict):
                             return max([get_depth(v, cur + 1) for v in d.values()], default=cur)
@@ -304,10 +391,17 @@ class RakshaPipeline:
             entry = item["entry"]
             sha = item["sha"]
             safe_rel, was_renamed = sanitize_relative_path(rel, sha)
-            out_dest = san / safe_rel
+            out_dest = (san / safe_rel).resolve()
+            if not out_dest.is_relative_to(resolved_san):
+                entry.update(output=None, status="quarantined", reason="path_traversal")
+                file_entries.append(entry)
+                self.stats.files_quarantined += 1
+                continue
             out_dest.parent.mkdir(parents=True, exist_ok=True)
 
             is_clean_folder = "clean/" in rel or "clean\\" in rel
+            file_rec_start = len(exported_records)
+            final_text = ""
 
             try:
                 if item["type"] == "table":
@@ -417,7 +511,8 @@ class RakshaPipeline:
                     for cleaned_row in cleaned_rows:
                         writer.writerow(cleaned_row)
 
-                    out_dest.write_text(buf.getvalue(), encoding="utf-8", newline="")
+                    final_text = buf.getvalue()
+                    out_dest.write_text(final_text, encoding="utf-8", newline="")
 
                 elif item["type"] == "json":
                     data = item["data"]
@@ -482,10 +577,8 @@ class RakshaPipeline:
                                     v, column_category=classify_column(str_k), parent_key=str_k
                                 )
 
-                    out_dest.write_text(
-                        json.dumps(cleaned_data, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8"
-                    )
+                    final_text = json.dumps(cleaned_data, ensure_ascii=False, indent=2) + "\n"
+                    out_dest.write_text(final_text, encoding="utf-8")
 
                 else:  # TXT note
                     rec_id = f"{rel}#doc"
@@ -500,7 +593,8 @@ class RakshaPipeline:
                     if pid and pid not in cleaned_text and not is_clean_folder:
                         cleaned_text = f"Patient: {pid}\n" + cleaned_text
 
-                    out_dest.write_text(cleaned_text, encoding="utf-8", newline="")
+                    final_text = cleaned_text
+                    out_dest.write_text(final_text, encoding="utf-8", newline="")
 
                     exported_records.append({
                         "file": f"sanitized/{safe_rel}",
@@ -511,12 +605,35 @@ class RakshaPipeline:
                     if pid and not is_clean_folder:
                         self.stats.records_linked += 1
 
-                entry.update(output=f"sanitized/{safe_rel}", status="sanitized")
-                file_entries.append(entry)
-                self.stats.files_sanitized += 1
+                # Stage 7: Independent residual-PII verification gate before marking sanitized
+                raw_ev_list = (
+                    []
+                    if is_clean_folder
+                    else [
+                        ev
+                        for rid, ev in self.resolver.record_evidence.items()
+                        if rid == f"{rel}#doc" or rid.startswith(f"{rel}#")
+                    ]
+                )
+                residual_findings = scan_sanitized_output(safe_rel, final_text, raw_evidence_list=raw_ev_list)
+                if residual_findings:
+                    out_dest.unlink(missing_ok=True)
+                    dropped = len(exported_records) - file_rec_start
+                    del exported_records[file_rec_start:]
+                    self.stats.records_quarantined += dropped
+                    entry.update(output=None, status="quarantined", reason="residual_pii_detected")
+                    file_entries.append(entry)
+                    self.stats.files_quarantined += 1
+                else:
+                    entry.update(output=f"sanitized/{safe_rel}", status="sanitized")
+                    file_entries.append(entry)
+                    self.stats.files_sanitized += 1
 
             except Exception as exc:
                 out_dest.unlink(missing_ok=True)
+                dropped = len(exported_records) - file_rec_start
+                del exported_records[file_rec_start:]
+                self.stats.records_quarantined += max(dropped, 1 if item["type"] != "table" else len(item.get("rows", [])))
                 entry.update(output=None, status="quarantined", reason=type(exc).__name__)
                 file_entries.append(entry)
                 self.stats.files_quarantined += 1
@@ -549,7 +666,7 @@ class RakshaPipeline:
                 "records_linked": sum(r["patient"] is not None for r in exported_records),
                 "records_generalized": self.stats.records_generalized,
                 "records_suppressed": self.stats.records_suppressed,
-                "records_quarantined": 0,
+                "records_quarantined": self.stats.records_quarantined,
             },
             "entities": self.detector.entity_counts,
             "timing": {"seconds": round(time.monotonic() - t0, 2)},

@@ -15,7 +15,15 @@ from backend.security.crypto import derive_date_shift_days, derive_pseudonym
 
 class TestAdversarialPrivacyFirewall(unittest.TestCase):
     def setUp(self):
+        self._old_secret = os.environ.get("RAKSHA_SECRET")
+        os.environ["RAKSHA_SECRET"] = "raksha-adversarial-test-secret"
         self.eng = DetectionEngine({"age_band_years": 5})
+
+    def tearDown(self):
+        if self._old_secret is None:
+            os.environ.pop("RAKSHA_SECRET", None)
+        else:
+            os.environ["RAKSHA_SECRET"] = self._old_secret
 
     def test_doctor_and_clinical_preservation_vs_patient_redaction(self):
         text = (

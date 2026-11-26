@@ -42,3 +42,28 @@ def test_report_must_not_mark_sanitized_if_residual_pii_remains_and_tracks_suppr
 
     # Bug 2: suppress_rare_quasi_identifiers() is not wired into RakshaPipeline, so records_suppressed is 0
     assert report["counts"]["records_suppressed"] >= 1
+    assert report["counts"]["files_total"] == report["counts"]["files_sanitized"] + report["counts"]["files_quarantined"]
+
+
+def test_residual_pii_gate_quarantines_instead_of_claiming_sanitized(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("RAKSHA_SECRET", "raksha-gate-test-secret")
+    inp = tmp_path / "inp"
+    out = tmp_path / "out"
+    inp.mkdir()
+    (inp / "leaker.txt").write_text("Diagnosis: Hypertension\nPhone: 9876543210\n", encoding="utf-8")
+
+    pipeline = RakshaPipeline()
+    # Simulate a first-pass detector miss that leaves raw phone intact
+    orig_clean = pipeline.detector.clean_text_content
+    monkeypatch.setattr(pipeline.detector, "clean_text_content", lambda txt, *a, **kw: txt)
+
+    rep = pipeline.run(inp, out)
+    assert rep["counts"]["files_sanitized"] == 0
+    assert rep["counts"]["files_quarantined"] == 1
+    assert rep["counts"]["records_quarantined"] >= 1
+    assert rep["files"][0]["status"] == "quarantined"
+    assert rep["files"][0]["reason"] == "residual_pii_detected"
+    assert rep["files"][0]["output"] is None
+    assert not list((out / "sanitized").rglob("*.txt"))
+    assert (out / "records.jsonl").read_text(encoding="utf-8").strip() == ""
+    monkeypatch.setattr(pipeline.detector, "clean_text_content", orig_clean)
