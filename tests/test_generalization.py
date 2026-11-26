@@ -135,6 +135,25 @@ class TestGeneralizationAndSecurity(unittest.TestCase):
             )
             self.assertNotIn("different-secret-02", (out3 / "report.json").read_text(encoding="utf-8"))
 
+    def test_large_file_quarantined_without_raw_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            inp = tmp_path / "input"
+            out = tmp_path / "output"
+            inp.mkdir()
+
+            # 1.5 MB text file with max_file_size_mb=1 -> quarantined safely
+            big_payload = ("Patient Priya Nair has fever.\n" * 60000).encode("utf-8")
+            (inp / "oversized_note.txt").write_bytes(big_payload)
+            (inp / "normal.txt").write_text("Patient Rahul Sharma has cough.\n", encoding="utf-8")
+
+            rep = RakshaPipeline(policy={"max_file_size_mb": 1}).run(inp, out)
+            self.assertEqual(rep["counts"]["files_sanitized"], 1)
+            self.assertEqual(rep["counts"]["files_quarantined"], 1)
+            reasons = [f.get("reason") for f in rep["files"] if f.get("status") == "quarantined"]
+            self.assertIn("file_too_large", reasons)
+            self.assertFalse((out / "sanitized" / "oversized_note.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

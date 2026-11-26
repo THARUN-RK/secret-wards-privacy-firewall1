@@ -199,6 +199,48 @@ class TestFastApiDeployment(unittest.TestCase):
         self.assertEqual(q.status_code, 200)
         self.assertEqual(q.json()["reasons"].get("malformed_jsonl"), 1)
 
+    def test_malicious_filename_status_isolation_linkage_audit_and_policy_validation(self):
+        # Malicious traversal + PII filename must stay confined and get sanitized
+        res = self.client.post(
+            "/api/upload",
+            files=[
+                (
+                    "files",
+                    (
+                        "../../etc/Discharge_Summary_Ananya_Deshmukh_JJH-99881.txt",
+                        b"Patient Ananya Deshmukh has fever. Phone: 9876543210.",
+                        "text/plain",
+                    ),
+                ),
+            ],
+        )
+        self.assertEqual(res.status_code, 200)
+        sid = res.json()["session_id"]
+        files = res.json()["report"]["files"]
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0]["status"], "sanitized")
+        self.assertNotIn("Ananya", files[0]["output"])
+        self.assertNotIn("JJH-99881", files[0]["output"])
+
+        # /api/status without session_id must not leak another session's job_id
+        st_anon = self.client.get("/api/status")
+        self.assertEqual(st_anon.status_code, 200)
+        self.assertIsNone(st_anon.json()["current_job"])
+
+        # /api/linkage-graph and /api/audit return real session data
+        lg = self.client.get(f"/api/linkage-graph?session_id={sid}")
+        self.assertEqual(lg.status_code, 200)
+        self.assertGreaterEqual(lg.json()["total_clusters"], 1)
+
+        au = self.client.get(f"/api/audit?session_id={sid}")
+        self.assertEqual(au.status_code, 200)
+        self.assertEqual(au.json()["secret_protection"]["status"], "SECURE")
+        self.assertEqual(au.json()["contract_compliance"]["status"], "CONTRACT OK")
+
+        # Invalid policy input returns 400 cleanly
+        bad_pol = self.client.post("/api/policy", json={"age_band_years": "invalid"})
+        self.assertEqual(bad_pol.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

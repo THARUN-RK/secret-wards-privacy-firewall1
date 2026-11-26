@@ -625,53 +625,20 @@
             <p class="text-sm text-slate-400">Strict entity resolution across 4 hospital systems without transitive false merges.</p>
           </div>
           <div class="text-right font-mono">
-            <span class="text-xs text-slate-400">PAIRWISE METRIC</span>
-            <p class="text-sm font-bold text-emerald-400">PRECISION: 1.00 &bull; F0.5: 0.94</p>
+            <span class="text-xs text-slate-400">SESSION CLUSTERS</span>
+            <p id="linkage-summary-badge" class="text-sm font-bold text-emerald-400">0 Clusters &bull; 0 Unlinked</p>
           </div>
         </div>
 
         <!-- Linkage Cluster Visualization Canvas -->
         <div class="relative bg-navy-950 p-4 rounded-xl border border-slate-800 overflow-hidden">
           <div class="flex items-center justify-between text-xs font-mono text-slate-400 mb-3">
-            <span>RESOLVED IDENTITY CLUSTERS (SYNTHETIC SAFE GRAPH)</span>
-            <span class="text-cyan-400 font-bold">0 FALSE MERGES DETECTED</span>
+            <span>RESOLVED IDENTITY CLUSTERS (LIVE SESSION GRAPH)</span>
+            <span class="text-cyan-400 font-bold">CONSERVATIVE FALSE-MERGE GUARD ACTIVE</span>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
-            <div class="bg-navy-900/80 p-3 rounded-lg border border-cyan-800/40">
-              <div class="flex justify-between items-center text-cyan-300 font-bold">
-                <span>CLUSTER PSN-7Q2K9D</span>
-                <span class="text-[10px] px-1.5 py-0.5 bg-cyan-950 rounded">Conf: 1.00</span>
-              </div>
-              <p class="text-slate-400 text-[11px] mt-1">Strong UID: Aadhaar + Phone</p>
-              <div class="mt-2 text-[10px] text-slate-300 space-y-1">
-                <p>&bull; Sanjeevani Reg: row:0</p>
-                <p>&bull; Arogya OPD: /visits/3</p>
-                <p>&bull; Lifeline Lab: report_0012</p>
-              </div>
-            </div>
-            <div class="bg-navy-900/80 p-3 rounded-lg border border-teal-800/40">
-              <div class="flex justify-between items-center text-teal-300 font-bold">
-                <span>CLUSTER PSN-11XQ0A</span>
-                <span class="text-[10px] px-1.5 py-0.5 bg-teal-950 rounded">Conf: 0.98</span>
-              </div>
-              <p class="text-slate-400 text-[11px] mt-1">Composite: Name + Relative</p>
-              <div class="mt-2 text-[10px] text-slate-300 space-y-1">
-                <p>&bull; Jeevan Jyoti TSV: row:6</p>
-                <p>&bull; Discharge Note: doc_0007</p>
-                <p>&bull; FHIR Bundle: bundle_a07db3ea</p>
-              </div>
-            </div>
-            <div class="bg-navy-900/80 p-3 rounded-lg border border-slate-800">
-              <div class="flex justify-between items-center text-slate-400 font-bold">
-                <span>UNLINKED (AMBIGUOUS)</span>
-                <span class="text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-300 rounded">Safe Null</span>
-              </div>
-              <p class="text-slate-500 text-[11px] mt-1">Single clue / common name</p>
-              <div class="mt-2 text-[10px] text-slate-400 space-y-1">
-                <p>&bull; Isolated Nursing Note #14</p>
-                <p>&bull; Ambiguous Common Name "Ramesh"</p>
-                <p>&bull; Output Contract: patient = null</p>
-              </div>
+          <div id="linkage-clusters-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
+            <div class="bg-navy-900/80 p-3 rounded-lg border border-slate-800 text-slate-500">
+              Upload or process a dataset to inspect resolved pseudonym clusters.
             </div>
           </div>
         </div>
@@ -789,16 +756,16 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
           <div class="p-4 bg-navy-900/80 rounded-xl border border-slate-800 space-y-2">
-            <span class="text-emerald-400 font-bold block">1. SIDE-CHANNEL VERIFICATION</span>
-            <p class="text-slate-300">&bull; Stdout & Stderr: <span class="text-emerald-400">0 Leaks (Counts Only)</span></p>
-            <p class="text-slate-300">&bull; Output report.json: <span class="text-emerald-400">0 Leaks</span></p>
-            <p class="text-slate-300">&bull; RAKSHA_SECRET in Output: <span class="text-emerald-400">0 Leaks (Never Serialized)</span></p>
+            <span class="text-emerald-400 font-bold block">1. SECRET &amp; SIDE-CHANNEL VERIFICATION</span>
+            <p class="text-slate-300">&bull; RAKSHA_SECRET Configured: <span id="audit-env-secret" class="text-cyan-300">—</span></p>
+            <p class="text-slate-300">&bull; Secret Leaked in Report: <span id="audit-secret-leaked" class="text-emerald-400">—</span></p>
+            <p class="text-slate-300">&bull; Security Status: <span id="audit-secret-status" class="text-emerald-400 font-bold">PENDING</span></p>
           </div>
           <div class="p-4 bg-navy-900/80 rounded-xl border border-slate-800 space-y-2">
-            <span class="text-emerald-400 font-bold block">2. CANARY IDENTITIES STATUS</span>
-            <p class="text-slate-300">&bull; Planted Canaries Checked: <span class="text-white">4 / 4</span></p>
-            <p class="text-slate-300">&bull; Planted Canaries Leaked: <span class="text-emerald-400 font-bold">0 Leaked (100% Blocked)</span></p>
-            <p class="text-slate-300">&bull; Penalty Assessment: <span class="text-emerald-400">0 Penalties Incurred</span></p>
+            <span class="text-emerald-400 font-bold block">2. CONTRACT &amp; QUARANTINE AUDIT</span>
+            <p class="text-slate-300">&bull; Output Contract Status: <span id="audit-contract-status" class="text-cyan-300 font-bold">PENDING</span></p>
+            <p class="text-slate-300">&bull; Counts Consistent: <span id="audit-counts-consistent" class="text-slate-200">—</span></p>
+            <p class="text-slate-300">&bull; Quarantine Breakdown: <span id="audit-quarantine-summary" class="text-amber-300">None</span></p>
           </div>
         </div>
       </div>
@@ -1274,6 +1241,8 @@
         }
         await fetchStatus();
         await loadFileList();
+        await loadLinkageGraph();
+        await loadAuditReport();
       } catch (err) {
         if (label) label.innerText = 'Upload failed: could not reach RAKSHA API server.';
       } finally {
@@ -1756,6 +1725,8 @@
         document.getElementById('ingestion-download-zip-btn')?.classList.remove('hidden');
         await fetchStatus();
         await loadFileList();
+        await loadLinkageGraph();
+        await loadAuditReport();
         renderIngestionResults(data.report);
         setIngestionStatus(
           `Pipeline completed for ${data.report?.counts?.files_total ?? ingestionFiles.length} file(s): ` +
@@ -1821,6 +1792,58 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    async function loadLinkageGraph() {
+      try {
+        const res = await fetch(withSessionQuery('/api/linkage-graph'));
+        if (!res.ok) return;
+        const data = await res.json();
+        const badge = document.getElementById('linkage-summary-badge');
+        const grid = document.getElementById('linkage-clusters-grid');
+        if (badge) {
+          badge.innerText = `${data.total_clusters ?? 0} Clusters • ${data.unlinked_records ?? 0} Unlinked`;
+        }
+        if (grid) {
+          const nodes = data.nodes || [];
+          if (!nodes.length) {
+            grid.innerHTML = '<div class="bg-navy-900/80 p-3 rounded-lg border border-slate-800 text-slate-500">No linked patient clusters yet for this session.</div>';
+            return;
+          }
+          grid.innerHTML = nodes.slice(0, 12).map(n => `
+            <div class="bg-navy-900/80 p-3 rounded-lg border border-cyan-800/40">
+              <div class="flex justify-between items-center text-cyan-300 font-bold">
+                <span>${escapeHtml(n.id)}</span>
+                <span class="text-[10px] px-1.5 py-0.5 bg-cyan-950 rounded">${n.records} rec(s)</span>
+              </div>
+              <p class="text-slate-400 text-[11px] mt-1">Sources: ${escapeHtml((n.sources || []).join(', ') || 'upload')}</p>
+            </div>
+          `).join('');
+        }
+      } catch (_) {}
+    }
+
+    async function loadAuditReport() {
+      try {
+        const res = await fetch(withSessionQuery('/api/audit'));
+        if (!res.ok) return;
+        const data = await res.json();
+        const envEl = document.getElementById('audit-env-secret');
+        const leakEl = document.getElementById('audit-secret-leaked');
+        const secEl = document.getElementById('audit-secret-status');
+        const conEl = document.getElementById('audit-contract-status');
+        const cntEl = document.getElementById('audit-counts-consistent');
+        const qEl = document.getElementById('audit-quarantine-summary');
+        if (envEl) envEl.innerText = data.secret_protection?.env_secret_configured ? 'YES (Environment)' : 'NO';
+        if (leakEl) leakEl.innerText = data.secret_protection?.secret_leaked_in_report ? 'LEAK DETECTED' : '0 Leaks';
+        if (secEl) secEl.innerText = data.secret_protection?.status || 'UNKNOWN';
+        if (conEl) conEl.innerText = data.contract_compliance?.status || 'PENDING';
+        if (cntEl) cntEl.innerText = data.contract_compliance?.counts_consistent ? 'TRUE' : 'FALSE';
+        if (qEl) {
+          const qr = Object.entries(data.quarantine_reasons || {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+          qEl.innerText = qr || 'None';
+        }
+      } catch (_) {}
     }
 
     async function loadFileList() {
@@ -1929,6 +1952,8 @@
       if (online) {
         fetchStatus();
         loadFileList();
+        loadLinkageGraph();
+        loadAuditReport();
         loadPolicySettings();
       } else if (isStaticPagesWithoutApi()) {
         setIngestionStatus(

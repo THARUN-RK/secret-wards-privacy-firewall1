@@ -252,13 +252,11 @@ def health_check():
 def api_status(session_id: str | None = Query(default=None)):
     _cleanup_expired_sessions()
     current_job = None
-    with _STATE_LOCK:
-        if session_id:
+    if session_id and SESSION_ID_RE.fullmatch(session_id):
+        with _STATE_LOCK:
             sess_jobs = [j for j in JOBS.values() if j.get("session_id") == session_id]
             if sess_jobs:
                 current_job = dict(sess_jobs[-1])
-        elif JOBS:
-            current_job = dict(list(JOBS.values())[-1])
     return {
         "status": "online",
         "system": "RAKSHA Secret Wards",
@@ -682,12 +680,18 @@ async def update_policy(request: Request):
 
     current = load_policy_dict()
     if "age_band_years" in req_data:
-        val = int(req_data["age_band_years"])
+        try:
+            val = int(req_data["age_band_years"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="age_band_years must be an integer") from exc
         if not 1 <= val <= 20:
             raise HTTPException(status_code=400, detail="age_band_years must be 1..20")
         current["age_band_years"] = val
     if "date_shift_max_days" in req_data:
-        val = int(req_data["date_shift_max_days"])
+        try:
+            val = int(req_data["date_shift_max_days"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="date_shift_max_days must be an integer") from exc
         if not 1 <= val <= 3650:
             raise HTTPException(status_code=400, detail="date_shift_max_days must be 1..3650")
         current["date_shift_max_days"] = val
