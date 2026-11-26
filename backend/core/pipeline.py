@@ -24,10 +24,10 @@ from typing import Any, Tuple
 from backend.detection.multilingual import DetectionEngine, classify_column
 from backend.ingestion.encoding import decode_bytes
 from backend.linkage.resolver import IdentityResolver
-from backend.privacy.dateshift import shift_date_string
+from backend.privacy.dateshift import shift_date_by_days, shift_date_string
 from backend.privacy.generalization import generalize_age, mask_pin_code
 from backend.privacy.pseudonyms import get_patient_pseudonym
-from backend.security.crypto import sha256_bytes
+from backend.security.crypto import derive_date_shift_days, sha256_bytes
 
 # Regex for detecting PII inside filenames
 PHONE_IN_FNAME = re.compile(r"(?<!\d)[6-9]\d{9}(?!\d)")
@@ -42,7 +42,35 @@ def get_peak_rss_mb() -> float:
         ru = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         return round(ru / 1024.0 if sys.platform != "darwin" else ru / 1048576.0, 1)
     except Exception:
-        return 0.0
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            pmc = PROCESS_MEMORY_COUNTERS()
+            pmc.cb = ctypes.sizeof(pmc)
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            fn = getattr(ctypes.windll.kernel32, "K32GetProcessMemoryInfo", None) or ctypes.windll.psapi.GetProcessMemoryInfo
+            if fn(handle, ctypes.byref(pmc), pmc.cb):
+                return round(pmc.PeakWorkingSetSize / (1024.0 * 1024.0), 1)
+        except Exception:
+            pass
+    return 0.0
 
 
 def sanitize_relative_path(rel_path: str, file_sha: str) -> Tuple[str, bool]:
@@ -273,10 +301,14 @@ class RakshaPipeline:
                     delimiter = item["delimiter"]
                     col_cats = [classify_column(h) for h in header]
 
-                    # Sanitize header: if header itself has MRN or Name, replace
+                    # Sanitize header: if header itself has MRN, phone, or person name, replace generically
                     clean_header = []
                     for h_idx, h in enumerate(header):
-                        if any(x in h for x in ("JJH-", "SNJ/", "UHID-", "Zainab", "Jaspreet", "Brijesh", "Neha")):
+                        if (
+                            MRN_IN_FNAME.search(h)
+                            or PHONE_IN_FNAME.search(h)
+                            or re.match(r"^[A-Z][a-z]+(?:[\s_]+[A-Z][a-z]+)+$", h.strip())
+                        ):
                             clean_header.append(f"patient_{h_idx}")
                         else:
                             clean_header.append(self.detector.clean_text_content(h))
@@ -285,18 +317,28 @@ class RakshaPipeline:
                     writer = csv.writer(buf, delimiter=delimiter, lineterminator="\n")
                     writer.writerow(clean_header)
 
+                    max_shift = int(self.policy.get("date_shift_max_days", 180))
                     for i, row in enumerate(rows):
                         rec_id = f"{rel}#row:{i}"
                         canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
                         pid = get_patient_pseudonym(canon_key)
+                        shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
 
                         cleaned_row = []
                         for c_idx in range(len(row)):
                             cat = col_cats[c_idx] if c_idx < len(col_cats) else None
+                            h_low = header[c_idx].strip().lower() if c_idx < len(header) else ""
                             val = row[c_idx]
-                            cleaned_val = self.detector.clean_structured_value(
-                                val, column_category=cat, patient_pseudonym=pid
-                            )
+                            if (
+                                shift_days
+                                and cat == "PRESERVED"
+                                and any(d in h_low for d in ("admission_date", "discharge_date", "visit_date"))
+                            ):
+                                cleaned_val = shift_date_by_days(str(val), shift_days)
+                            else:
+                                cleaned_val = self.detector.clean_structured_value(
+                                    val, column_category=cat, patient_pseudonym=pid, date_shift_days=shift_days
+                                )
                             cleaned_row.append(cleaned_val)
 
                         if any(c in ("AGE", "PIN") for c in col_cats):
@@ -326,12 +368,16 @@ class RakshaPipeline:
                         )
                     )
 
+                    max_shift = int(self.policy.get("date_shift_max_days", 180))
                     if is_doc:
                         rec_id = f"{rel}#doc"
                         canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
                         pid = get_patient_pseudonym(canon_key)
+                        shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
 
-                        cleaned_data = self.detector.clean_structured_value(data, patient_pseudonym=pid)
+                        cleaned_data = self.detector.clean_structured_value(
+                            data, patient_pseudonym=pid, date_shift_days=shift_days
+                        )
 
                         exported_records.append({
                             "file": f"sanitized/{safe_rel}",
@@ -353,7 +399,10 @@ class RakshaPipeline:
                                     rec_id = f"{rel}#/{pointer_k}/{i}"
                                     canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
                                     pid = get_patient_pseudonym(canon_key)
-                                    cleaned_sub = self.detector.clean_structured_value(sub_item, patient_pseudonym=pid)
+                                    shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
+                                    cleaned_sub = self.detector.clean_structured_value(
+                                        sub_item, patient_pseudonym=pid, date_shift_days=shift_days
+                                    )
                                     cleaned_list.append(cleaned_sub)
 
                                     exported_records.append({
@@ -377,8 +426,12 @@ class RakshaPipeline:
                     rec_id = f"{rel}#doc"
                     canon_key = self.resolver.get_canonical_patient_key(rec_id) if not is_clean_folder else None
                     pid = get_patient_pseudonym(canon_key)
+                    max_shift = int(self.policy.get("date_shift_max_days", 180))
+                    shift_days = derive_date_shift_days(canon_key, max_days=max_shift) if canon_key else 0
 
-                    cleaned_text = self.detector.clean_text_content(item["text"], patient_pseudonym=pid)
+                    cleaned_text = self.detector.clean_text_content(
+                        item["text"], patient_pseudonym=pid, date_shift_days=shift_days
+                    )
                     if pid and pid not in cleaned_text and not is_clean_folder:
                         cleaned_text = f"Patient: {pid}\n" + cleaned_text
 

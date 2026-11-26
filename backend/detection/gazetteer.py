@@ -25,6 +25,7 @@ CLINICAL_COMPLAINTS = {
     "diarrhea", "diarrhoea", "nausea", "weakness", "dyspnea", "breathlessness",
     "swelling", "edema", "rash", "itching", "injury", "burn", "trauma",
     "chest pain", "abdominal pain", "pain abdomen", "loose stools", "backache",
+    "asha worker", "health worker", "anm worker", "staff nurse", "ward boy",
     "बुखार", "दर्द", "खांसी", "उल्टी", "दस्त", "चक्कर", "पेट दर्द", "कमजोरी",
     "सांस लेने में तकलीफ", "सूजन", "खुजली", "घबराहट"
 }

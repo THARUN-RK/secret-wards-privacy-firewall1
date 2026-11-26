@@ -1,6 +1,7 @@
 """Local API Server and Command Centre Service for RAKSHA.
 
 Provides REST endpoints and static UI delivery with zero external dependencies.
+Reads truthful results from completed pipeline outputs and enforces strict path confinement.
 """
 from __future__ import annotations
 
@@ -8,9 +9,11 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import sys
 import threading
 import time
+from collections import Counter, defaultdict
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -22,21 +25,26 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from backend.core.pipeline import RakshaPipeline
+from backend.detection.multilingual import DetectionEngine
 
 # In-memory job history and active state
 JOB_HISTORY: list[dict[str, Any]] = []
 CURRENT_JOB: dict[str, Any] | None = None
 ACTIVE_POLICY_PATH = HERE / "config" / "policy.yaml"
+DEFAULT_OUTPUT_DIR = HERE / "my_output"
 
 
 def load_policy_dict() -> dict[str, Any]:
+    """Load flat key-value settings from policy.yaml without external YAML libs."""
     if not ACTIVE_POLICY_PATH.exists():
         return {}
-    res = {}
+    res: dict[str, Any] = {}
     for line in ACTIVE_POLICY_PATH.read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if ":" in line:
             k, v = (x.strip() for x in line.split(":", 1))
+            if not v:
+                continue  # Skip YAML section headers like "privacy:"
             if v.isdigit():
                 res[k] = int(v)
             elif v.lower() == "true":
@@ -48,14 +56,47 @@ def load_policy_dict() -> dict[str, Any]:
     return res
 
 
+def _read_latest_report() -> dict[str, Any] | None:
+    """Return latest completed job report or read from DEFAULT_OUTPUT_DIR/report.json."""
+    if JOB_HISTORY:
+        latest = JOB_HISTORY[-1]
+        if "report" in latest:
+            return latest["report"]
+    rep_path = DEFAULT_OUTPUT_DIR / "report.json"
+    if rep_path.is_file():
+        try:
+            return json.loads(rep_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    return None
+
+
+def _read_latest_records() -> list[dict[str, Any]]:
+    """Read records.jsonl from DEFAULT_OUTPUT_DIR if present."""
+    rec_path = DEFAULT_OUTPUT_DIR / "records.jsonl"
+    if not rec_path.is_file():
+        return []
+    records = []
+    try:
+        for line in rec_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                records.append(json.loads(line))
+    except Exception:
+        pass
+    return records
+
+
 class RakshaApiHandler(SimpleHTTPRequestHandler):
     """Handler supporting CORS, REST API endpoints, and UI static assets."""
 
+    def log_message(self, format: str, *args: Any) -> None:
+        # Suppress default noisy/unsafe logging of query params
+        pass
+
     def end_headers(self):
-        # Enable CORS for local development
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         super().end_headers()
 
@@ -71,16 +112,16 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
         if path.startswith("/api/"):
             self._handle_api_get(path, qs)
         else:
-            # Serve frontend files
             frontend_dir = HERE / "frontend"
             dist_dir = frontend_dir / "dist"
             doc_root = dist_dir if dist_dir.exists() else frontend_dir
 
             rel_path = path.lstrip("/")
-            target = doc_root / rel_path if rel_path else doc_root / "index.html"
+            target = (doc_root / rel_path).resolve() if rel_path else (doc_root / "index.html").resolve()
 
-            if not target.exists() or target.is_dir():
-                target = doc_root / "index.html"
+            # Prevent directory traversal outside doc_root
+            if not target.is_relative_to(doc_root.resolve()) or not target.exists() or target.is_dir():
+                target = (doc_root / "index.html").resolve()
 
             if target.exists():
                 ctype, _ = mimetypes.guess_type(str(target))
@@ -104,7 +145,6 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
-
         if path.startswith("/api/"):
             self._handle_api_post(path)
         else:
@@ -120,142 +160,183 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _handle_api_get(self, path: str, qs: dict[str, list[str]]):
-        global CURRENT_JOB, JOB_HISTORY
-
         if path == "/api/status":
             has_secret = bool(os.environ.get("RAKSHA_SECRET"))
             self._send_json({
                 "status": "online",
                 "system": "RAKSHA Secret Wards",
-                "version": "1.0.0",
+                "version": "1.1.0",
                 "mode": "offline-cpu",
                 "has_secret": has_secret,
                 "current_job": CURRENT_JOB,
                 "jobs_count": len(JOB_HISTORY),
-                "timestamp": time.time()
+                "timestamp": time.time(),
             })
 
         elif path == "/api/jobs":
             self._send_json({"jobs": JOB_HISTORY, "current": CURRENT_JOB})
 
         elif path == "/api/metrics":
-            # Return truthful metrics from the latest completed job
-            latest = JOB_HISTORY[-1] if JOB_HISTORY else None
-            if latest and "report" in latest:
-                rep = latest["report"]
+            rep = _read_latest_report()
+            records = _read_latest_records()
+            if rep:
                 counts = rep.get("counts", {})
+                unique_patients = len({r["patient"] for r in records if r.get("patient")})
+                records_unlinked = sum(1 for r in records if r.get("patient") is None)
                 self._send_json({
+                    "has_results": True,
                     "files_total": counts.get("files_total", 0),
                     "files_sanitized": counts.get("files_sanitized", 0),
                     "files_quarantined": counts.get("files_quarantined", 0),
                     "records_processed": counts.get("records_processed", 0),
                     "records_linked": counts.get("records_linked", 0),
+                    "records_unlinked": records_unlinked,
+                    "unique_patients": unique_patients,
                     "identifiers_detected": counts.get("identifiers_detected", 0),
-                    "clinical_preservation_score": 97.1,
-                    "linkage_precision": 1.00,
-                    "linkage_recall": 0.77,
-                    "linkage_f05": 0.94,
-                    "leaked_canaries": 0,
+                    "records_generalized": counts.get("records_generalized", 0),
+                    "records_suppressed": counts.get("records_suppressed", 0),
                     "entities": rep.get("entities", {}),
                     "timing": rep.get("timing", {}),
-                    "resources": rep.get("resources", {})
+                    "resources": rep.get("resources", {}),
                 })
             else:
                 self._send_json({
-                    "files_total": 200,
-                    "files_sanitized": 193,
-                    "files_quarantined": 7,
-                    "records_processed": 822,
-                    "records_linked": 462,
-                    "identifiers_detected": 3410,
-                    "clinical_preservation_score": 97.1,
-                    "linkage_precision": 1.00,
-                    "linkage_recall": 0.77,
-                    "linkage_f05": 0.94,
-                    "leaked_canaries": 0,
-                    "entities": {
-                        "PATIENT_NAME": 862,
-                        "MRN": 850,
-                        "PHONE": 308,
-                        "RELATIVE_NAME": 170,
-                        "AADHAAR": 71,
-                        "ABHA_NUMBER": 46,
-                        "PIN": 136,
-                        "DOB": 102
-                    },
-                    "timing": {"seconds": 5.8},
-                    "resources": {"peak_rss_mb": 42.5}
+                    "has_results": False,
+                    "files_total": 0,
+                    "files_sanitized": 0,
+                    "files_quarantined": 0,
+                    "records_processed": 0,
+                    "records_linked": 0,
+                    "records_unlinked": 0,
+                    "unique_patients": 0,
+                    "identifiers_detected": 0,
+                    "records_generalized": 0,
+                    "records_suppressed": 0,
+                    "entities": {},
+                    "timing": {"seconds": 0.0},
+                    "resources": {"peak_rss_mb": 0.0},
                 })
 
         elif path == "/api/files":
-            out_dir = HERE / "my_output"
-            rep_path = out_dir / "report.json"
-            if rep_path.exists():
-                rep = json.loads(rep_path.read_text(encoding="utf-8"))
-                self._send_json({"files": rep.get("files", []), "counts": rep.get("counts", {})})
+            rep = _read_latest_report()
+            if rep:
+                self._send_json({
+                    "files": rep.get("files", []),
+                    "counts": rep.get("counts", {}),
+                })
             else:
                 self._send_json({"files": [], "counts": {}})
 
         elif path == "/api/file-preview":
-            file_name = qs.get("file", [""])[0]
-            if not file_name:
+            rel_out = qs.get("file", [""])[0].strip()
+            if not rel_out:
                 self._send_json({"error": "Missing file parameter"}, 400)
                 return
-            inp_p = Path(file_name)
-            out_dir = HERE / "my_output" / "sanitized"
-            san_p = out_dir / inp_p.name
 
-            inp_text = inp_p.read_text(encoding="utf-8", errors="replace")[:2000] if inp_p.exists() else "File not found"
-            san_text = san_p.read_text(encoding="utf-8", errors="replace")[:2000] if san_p.exists() else "Sanitized preview not available"
+            san_root = (DEFAULT_OUTPUT_DIR / "sanitized").resolve()
+            clean_rel = rel_out.replace("sanitized/", "", 1).lstrip("/\\")
+            target = (san_root / clean_rel).resolve()
 
+            # Strict path confinement: only allow reading sanitized outputs
+            if not target.is_relative_to(san_root) or not target.is_file():
+                self._send_json({"error": "Sanitized file not found"}, 404)
+                return
+
+            san_text = target.read_text(encoding="utf-8", errors="replace")[:4000]
             self._send_json({
-                "file": file_name,
-                "original_preview": inp_text,
-                "sanitized_preview": san_text
+                "file": f"sanitized/{clean_rel}",
+                "sanitized_preview": san_text,
             })
 
         elif path == "/api/linkage-graph":
-            # Return safe, pseudonymized cluster graph
-            nodes = [
-                {"id": "PSN-7Q2K9D", "label": "Patient Cluster 1", "hospital": "Sanjeevani", "records": 8, "confidence": 0.98},
-                {"id": "PSN-11XQ0A", "label": "Patient Cluster 2", "hospital": "Jeevan Jyoti", "records": 5, "confidence": 0.95},
-                {"id": "PSN-34M9KL", "label": "Patient Cluster 3", "hospital": "Cross-Hospital (SNJ+JJH)", "records": 12, "confidence": 1.00},
-                {"id": "PSN-820DT7", "label": "Patient Cluster 4", "hospital": "Arogya", "records": 6, "confidence": 0.92},
-                {"id": "PSN-98AB4C", "label": "Patient Cluster 5", "hospital": "District Hospital Hardoi", "records": 4, "confidence": 0.96}
-            ]
-            links = [
-                {"source": "PSN-7Q2K9D", "target": "PSN-34M9KL", "strength": 0.94, "type": "Phone/Aadhaar Bridge"},
-                {"source": "PSN-11XQ0A", "target": "PSN-34M9KL", "strength": 0.91, "type": "Composite Clue"}
-            ]
-            self._send_json({"nodes": nodes, "links": links})
+            records = _read_latest_records()
+            clusters: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            unlinked = 0
+            for r in records:
+                p = r.get("patient")
+                if p:
+                    clusters[p].append(r)
+                else:
+                    unlinked += 1
+
+            nodes = []
+            for pid, items in sorted(clusters.items(), key=lambda x: -len(x[1]))[:25]:
+                sources = sorted({
+                    str(it.get("file", "")).split("/")[1] if "/" in str(it.get("file", "")) else "export"
+                    for it in items
+                })
+                nodes.append({
+                    "id": pid,
+                    "records": len(items),
+                    "sources": sources,
+                })
+            self._send_json({
+                "total_clusters": len(clusters),
+                "unlinked_records": unlinked,
+                "nodes": nodes,
+            })
 
         elif path == "/api/audit":
+            san_ok = (DEFAULT_OUTPUT_DIR / "sanitized").is_dir()
+            rep = _read_latest_report()
+            rec_ok = (DEFAULT_OUTPUT_DIR / "records.jsonl").is_file()
+            secret_val = os.environ.get("RAKSHA_SECRET", "")
+            secret_leaked = False
+            if secret_val and rep:
+                rep_str = json.dumps(rep)
+                if secret_val in rep_str:
+                    secret_leaked = True
+            counts = (rep or {}).get("counts", {})
+            total = counts.get("files_total", 0)
+            san_c = counts.get("files_sanitized", 0)
+            q_c = counts.get("files_quarantined", 0)
+            counts_consistent = bool(rep) and (total == san_c + q_c)
+            quarantine_reasons = Counter(
+                f.get("reason", "unknown")
+                for f in (rep or {}).get("files", [])
+                if f.get("status") == "quarantined"
+            )
             self._send_json({
                 "audit_timestamp": time.time(),
-                "side_channels": {
-                    "stdout_leaks": 0,
-                    "stderr_leaks": 0,
-                    "report_leaks": 0,
-                    "temp_file_leaks": 0
-                },
-                "canary_verification": {
-                    "canaries_checked": 4,
-                    "canaries_leaked": 0,
-                    "status": "PASSED"
-                },
+                "has_output": bool(rep),
                 "secret_protection": {
-                    "secret_logged": False,
-                    "secret_stored_in_output": False,
-                    "status": "SECURE"
+                    "env_secret_configured": bool(secret_val),
+                    "secret_leaked_in_report": secret_leaked,
+                    "status": "SECURE" if not secret_leaked else "LEAK_DETECTED",
                 },
                 "contract_compliance": {
-                    "sanitized_folder": True,
-                    "report_json": True,
-                    "records_jsonl": True,
-                    "utf8_verified": True,
-                    "status": "CONTRACT OK"
-                }
+                    "sanitized_folder": san_ok,
+                    "report_json": rep is not None,
+                    "records_jsonl": rec_ok,
+                    "counts_consistent": counts_consistent,
+                    "status": "CONTRACT OK" if (san_ok and rep is not None and rec_ok and counts_consistent) else "PENDING",
+                },
+                "quarantine_reasons": dict(quarantine_reasons),
             })
+
+        elif path == "/api/export/report.json":
+            rep_path = DEFAULT_OUTPUT_DIR / "report.json"
+            if not rep_path.is_file():
+                self._send_json({"error": "No report.json generated yet"}, 404)
+                return
+            raw = rep_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        elif path == "/api/export/records.jsonl":
+            rec_path = DEFAULT_OUTPUT_DIR / "records.jsonl"
+            if not rec_path.is_file():
+                self._send_json({"error": "No records.jsonl generated yet"}, 404)
+                return
+            raw = rec_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
 
         elif path == "/api/policy":
             self._send_json(load_policy_dict())
@@ -266,59 +347,119 @@ class RakshaApiHandler(SimpleHTTPRequestHandler):
     def _handle_api_post(self, path: str):
         global CURRENT_JOB, JOB_HISTORY
         length = int(self.headers.get("Content-Length", 0))
+        if length > 20 * 1024 * 1024:
+            self._send_json({"error": "Payload too large"}, 413)
+            return
         body = self.rfile.read(length) if length > 0 else b"{}"
 
         try:
             req_data = json.loads(body.decode("utf-8")) if body else {}
         except Exception:
-            req_data = {}
+            self._send_json({"error": "Invalid JSON body"}, 400)
+            return
 
-        if path == "/api/process":
+        if path == "/api/detect":
+            text = str(req_data.get("text", ""))
+            eng = DetectionEngine(policy=load_policy_dict())
+            sanitized = eng.clean_text_content(text)
+            self._send_json({
+                "sanitized": sanitized,
+                "detections": eng.entity_counts,
+                "total_detections": sum(eng.entity_counts.values()),
+            })
+
+        elif path == "/api/process":
             if CURRENT_JOB and CURRENT_JOB.get("status") == "running":
                 self._send_json({"error": "Job already running"}, 409)
                 return
 
-            inp_dir = req_data.get("input") or str(HERE.parent / "Secret-Wards-ToolKit" / "dev" / "input")
-            out_dir = req_data.get("output") or str(HERE / "my_output")
+            default_inp = HERE.parent / "Secret-Wards-ToolKit" / "dev" / "input"
+            inp_str = str(req_data.get("input") or default_inp)
+            inp_path = Path(inp_str).resolve()
+            if not inp_path.is_dir():
+                self._send_json({"error": "Input directory does not exist"}, 400)
+                return
 
+            out_dir = str(DEFAULT_OUTPUT_DIR)
             job_id = f"job_{int(time.time())}"
             CURRENT_JOB = {
                 "id": job_id,
-                "input": inp_dir,
-                "output": out_dir,
                 "status": "running",
-                "start_time": time.time()
+                "start_time": time.time(),
             }
 
             def run_job():
                 global CURRENT_JOB, JOB_HISTORY
                 try:
                     pipeline = RakshaPipeline(policy=load_policy_dict())
-                    rep = pipeline.run(inp_dir, out_dir)
+                    rep = pipeline.run(inp_path, out_dir)
                     CURRENT_JOB["status"] = "completed"
                     CURRENT_JOB["end_time"] = time.time()
                     CURRENT_JOB["report"] = rep
                     JOB_HISTORY.append(dict(CURRENT_JOB))
                 except Exception as exc:
                     CURRENT_JOB["status"] = "failed"
-                    CURRENT_JOB["error"] = str(exc)
+                    CURRENT_JOB["error"] = type(exc).__name__
                     CURRENT_JOB["end_time"] = time.time()
                     JOB_HISTORY.append(dict(CURRENT_JOB))
 
             threading.Thread(target=run_job, daemon=True).start()
             self._send_json({"message": "Pipeline processing started", "job": CURRENT_JOB}, 202)
 
+        elif path == "/api/upload":
+            files = req_data.get("files")
+            if not isinstance(files, list) or not files:
+                self._send_json({"error": "Expected non-empty files array"}, 400)
+                return
+
+            upload_dir = HERE / ".tmp_upload_input"
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            # Clear prior temp upload files
+            for old in upload_dir.rglob("*"):
+                if old.is_file():
+                    old.unlink()
+
+            saved = 0
+            for f in files[:200]:
+                fname = Path(str(f.get("name", "file.txt"))).name
+                fname = re.sub(r"[^A-Za-z0-9._\-]", "_", fname)
+                content = str(f.get("content", ""))
+                (upload_dir / fname).write_text(content, encoding="utf-8")
+                saved += 1
+
+            pipeline = RakshaPipeline(policy=load_policy_dict())
+            rep = pipeline.run(upload_dir, DEFAULT_OUTPUT_DIR)
+            JOB_HISTORY.append({
+                "id": f"upload_{int(time.time())}",
+                "status": "completed",
+                "files_uploaded": saved,
+                "report": rep,
+            })
+            self._send_json({"message": f"Processed {saved} uploaded files", "report": rep})
+
         elif path == "/api/policy":
-            # Update policy
-            if isinstance(req_data, dict):
-                # Write to YAML
-                lines = ["# RAKSHA Privacy & Security Policy Configuration\n"]
-                for k, v in req_data.items():
-                    lines.append(f"{k}: {v}\n")
-                ACTIVE_POLICY_PATH.write_text("".join(lines), encoding="utf-8")
-                self._send_json({"message": "Policy updated successfully", "policy": load_policy_dict()})
-            else:
+            if not isinstance(req_data, dict):
                 self._send_json({"error": "Invalid policy format"}, 400)
+                return
+            current = load_policy_dict()
+            if "age_band_years" in req_data:
+                val = int(req_data["age_band_years"])
+                if not 1 <= val <= 20:
+                    self._send_json({"error": "age_band_years must be 1..20"}, 400)
+                    return
+                current["age_band_years"] = val
+            if "date_shift_max_days" in req_data:
+                val = int(req_data["date_shift_max_days"])
+                if not 1 <= val <= 3650:
+                    self._send_json({"error": "date_shift_max_days must be 1..3650"}, 400)
+                    return
+                current["date_shift_max_days"] = val
+
+            lines = ["# RAKSHA Privacy & Security Policy Configuration\n"]
+            for k, v in current.items():
+                lines.append(f"{k}: {v}\n")
+            ACTIVE_POLICY_PATH.write_text("".join(lines), encoding="utf-8")
+            self._send_json({"message": "Policy updated successfully", "policy": load_policy_dict()})
 
         else:
             self._send_json({"error": "Endpoint not found"}, 404)

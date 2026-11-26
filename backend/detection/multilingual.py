@@ -30,6 +30,8 @@ from backend.detection.patterns import (
     RELATIVE_PREFIX_PATTERN,
     VILLAGE_PREFIX_PATTERN,
 )
+from backend.privacy.dateshift import shift_date_by_days, shift_iso_timestamp
+from backend.privacy.generalization import generalize_age, mask_pin_code
 from backend.utils.text import process_base64_chunks
 
 # Devanagari digit translation table
@@ -141,15 +143,15 @@ def is_preserved_district(text: str) -> bool:
 
 # Narrative & contextual patterns
 HONORIFIC_SUFFIX_RE = re.compile(
-    r"\b([A-Z][a-z]+)\s*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km|Mr|Mrs|Ms)\.?\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:ji|sahab|bhai|didi|devi|ben|behen|behenji|sahiba)\b",
     re.I
 )
 ATTENDANT_POSSESSIVE_RE = re.compile(
-    r"\b([A-Z][a-z]+)'s\s*(?:attendant|relative|family|guardian)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]+)'s\s*(?:attendant|relative|family|guardian)\b",
     re.I
 )
 NOTE_HEADER_REL_RE = re.compile(
-    r"(?m)^([A-Z][a-z]+),\s*(?:W|S|D|C)/o\s+([A-Za-z\s]+?),"
+    r"(?m)^((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?),\s*([WSDC]/o)\s+([A-Za-z\s]+?),"
 )
 WHATSAPP_SENDER_RE = re.compile(
     r"\[\d{1,2}/\d{1,2}/\d{2,4},\s*[\d:]+\s*(?:am|pm|AM|PM)?\]\s*([^:\n]+):"
@@ -196,9 +198,9 @@ LANDMARK_HI_PATTERN = re.compile(
     r"(?:[^\n,;]{2,30}(?:मंदिर|मस्जिद|स्कूल|भवन|चौक|गेट|पार्क|अस्पताल|बाज़ार|टंकी|तालाब)\s*(?:के\s*(?:पास|सामने|पीछे)|बगल\s*में|निकट)|(?:के\s*(?:पास|सामने|पीछे)|बगल\s*में|निकट)\s*[^\n,;]{2,30}(?:मंदिर|मस्जिद|स्कूल|भवन|चौक|गेट|पार्क|अस्पताल|बाज़ार|टंकी|तालाब))"
 )
 
-# Ward locality pattern (Ward 1, Ward 20, etc.)
+# Ward locality pattern (residential Ward 1, Ward 20, etc., excluding hospital Ward 4 (Medicine))
 WARD_LOCALITY_PATTERN = re.compile(
-    r"\bWard\s+\d{1,3}\b", re.I
+    r"(?<!Ward/Bed:\s)\bWard\s+\d{1,3}\b(?!\s*\()", re.I
 )
 
 # Mohalla locality pattern
@@ -206,15 +208,15 @@ MOHALLA_PATTERN = re.compile(
     r"(?i)\bMohalla\s+[A-Za-z\s]+(?=\s*,|\s*$|\s*\n)"
 )
 
-# Hinglish informal name reference: "Brijesh babu", "Zainab amma", "Reena didi" etc.
+# Hinglish informal name reference: "Brijesh babu", "Zainab amma", "Mohd. Shahid sahab", etc.
 HINGLISH_INFORMAL_NAME_RE = re.compile(
-    r"\b([A-Z][a-z]{2,15})\s+(babu|amma|bhai|bhaiya|didi|behenji|behen|sahab|sahib|chacha|mausi|tai|bibi)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]{2,15})\s+(babu|amma|bhai|bhaiya|didi|behenji|behen|sahab|sahib|chacha|mausi|tai|bibi)\b",
     re.I
 )
 
-# Patient name followed by postposition and vitals: "Dinesh ka BP", "Anita ka BP"
+# Patient name followed by postposition and vitals: "Dinesh ka BP", "Mohd. Shahid ka BP"
 NAME_POSTPOSITION_VITALS_RE = re.compile(
-    r"\b([A-Z][a-z]{2,15})\s+(?:ka|ki|ke|ko)\s+(?:BP|pulse|sugar|temp|fever|bukhar)\b",
+    r"\b((?:(?:Mohd|Md|Smt|Shri|Sri|Km)\.?\s+)?[A-Z][a-z]{2,15})\s+(?:ka|ki|ke|ko)\s+(?:BP|pulse|sugar|temp|fever|bukhar)\b",
     re.I
 )
 
@@ -229,7 +231,12 @@ class DetectionEngine:
     def _record_detection(self, entity_type: str, count: int = 1):
         self.entity_counts[entity_type] = self.entity_counts.get(entity_type, 0) + count
 
-    def clean_text_content(self, text: str, patient_pseudonym: str | None = None) -> str:
+    def clean_text_content(
+        self,
+        text: str,
+        patient_pseudonym: str | None = None,
+        date_shift_days: int = 0,
+    ) -> str:
         """Sanitize free text notes, discharge summaries, and narrative sections."""
         if not text:
             return ""
@@ -238,7 +245,9 @@ class DetectionEngine:
         text = text.translate(DEVA_DIGIT_MAP)
 
         # Process embedded base64 blocks recursively
-        text = process_base64_chunks(text, self.clean_text_content)
+        text = process_base64_chunks(
+            text, lambda s: self.clean_text_content(s, patient_pseudonym, date_shift_days)
+        )
 
         # 1. Direct identifiers
         text, n = PHONE_PATTERN.subn("[PHONE]", text)
@@ -308,12 +317,11 @@ class DetectionEngine:
         # 2. Contextual Narrative Patterns
         # e.g. "Asha, W/o Kamal, discharged"
         def repl_note_header(m: re.Match) -> str:
-            pt = m.group(1).strip()
-            rel = m.group(2).strip()
+            rel_marker = m.group(2).strip()
             self._record_detection("PATIENT_NAME", 1)
             self._record_detection("RELATIVE_NAME", 1)
             repl_pt = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-            return f"{repl_pt}, W/o [RELATIVE_NAME],"
+            return f"{repl_pt}, {rel_marker} [RELATIVE_NAME],"
 
         text = NOTE_HEADER_REL_RE.sub(repl_note_header, text)
 
@@ -351,7 +359,7 @@ class DetectionEngine:
         def repl_call_by(m: re.Match) -> str:
             full = m.group(0)
             cand = m.group(1).strip()
-            if not is_doctor_name(cand):
+            if not is_doctor_name(cand) and not is_clinical_complaint(cand):
                 self._record_detection("PATIENT_NAME", 1)
                 return full.replace(cand, "[PATIENT_NAME]")
             return full
@@ -490,6 +498,27 @@ class DetectionEngine:
             return m.group(0).replace(cand, repl)
         text = NAME_POSTPOSITION_VITALS_RE.sub(repl_postposition_vitals, text)
 
+        # Shift clinical dates deterministically if date_shift_days is set
+        if date_shift_days:
+            clinical_date_re = re.compile(
+                r"(?i)((?:Date\s+of\s+(?:Admission|Discharge|Visit)|(?:Admission|Discharge|Visit)\s+Date|Date|भर्ती\s+की\s+तारीख|छुट्टी\s+की\s+तारीख)\s*[:=\-]\s*)(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{4}[/\-]\d{2}[/\-]\d{2})"
+            )
+            text = clinical_date_re.sub(
+                lambda m: f"{m.group(1)}{shift_date_by_days(m.group(2), date_shift_days)}",
+                text,
+            )
+
+        # Generalize explicit age values in clinical headers (e.g. "Age: 48/F", "Age/Sex: 49 Yrs/M", "आयु: 65 वर्ष")
+        band_w = int(self.policy.get("age_band_years", 5))
+        age_header_re = re.compile(
+            r"(?i)((?:Age(?:/Sex)?|आयु|उम्र)\s*[:=\-]\s*)(\d{1,3})(\s*(?:Yrs|yrs|Years|years|वर्ष)?(?:\s*/\s*[MFmf]| पुरुष| महिला)?)"
+        )
+        def repl_age_header(m: re.Match) -> str:
+            age_n = int(m.group(2))
+            self._record_detection("AGE", 1)
+            return f"{m.group(1)}{generalize_age(age_n, band_w)}{m.group(3)}"
+        text = age_header_re.sub(repl_age_header, text)
+
         return text
 
     def clean_structured_value(
@@ -508,9 +537,8 @@ class DetectionEngine:
             if column_category == "AGE":
                 age_val = int(value)
                 band_w = int(self.policy.get("age_band_years", 5))
-                lo = (age_val // band_w) * band_w
                 self._record_detection("AGE", 1)
-                return f"{lo}-{lo + band_w - 1}"
+                return generalize_age(age_val, band_w)
             elif column_category == "AADHAAR":
                 self._record_detection("AADHAAR", 1)
                 return 0
@@ -595,6 +623,10 @@ class DetectionEngine:
                             ident["value"] = repl
                 return res
 
+            # Preserve FHIR Organization (hospital) and Practitioner (doctor) names
+            if value.get("resourceType") in ("Organization", "Practitioner"):
+                return dict(value)
+
             # Handle other FHIR resource types (Composition, Encounter, etc.)
             repl = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
             if "subject" in value and isinstance(value["subject"], dict):
@@ -636,7 +668,7 @@ class DetectionEngine:
                 try:
                     raw_b64 = value["data"]
                     decoded = base64.b64decode(raw_b64 + "=" * (-len(raw_b64) % 4)).decode("utf-8", "ignore")
-                    cleaned_inner = self.clean_text_content(decoded, patient_pseudonym)
+                    cleaned_inner = self.clean_text_content(decoded, patient_pseudonym, date_shift_days)
                     re_encoded = base64.b64encode(cleaned_inner.encode("utf-8")).decode("ascii")
                     value["data"] = re_encoded
                 except Exception:
@@ -663,21 +695,33 @@ class DetectionEngine:
                     re.match(r"^[A-Z][a-z]+(?:\s+[A-Za-z]+){1,3}$", str_k)
                     and str_k not in (
                         "Patient", "Composition", "Encounter", "Condition", "Procedure",
-                        "Observation", "Bundle", "DocumentReference", "DiagnosticReport"
+                        "Observation", "Bundle", "DocumentReference", "DiagnosticReport",
+                        "Organization", "Practitioner"
                     )
-                ):
-                    self._record_detection("PATIENT_NAME", 1)
-                    clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
-                elif any(x in str_k for x in ("Anita_Sharma", "Shahid", "Manoj_Yadav", "Parvati_Pandey", "Zainab_Siddiqui")):
+                ) or re.match(r"^[A-Z][a-z]+_[A-Z][a-z]+(?:_\d+)?$", str_k):
                     self._record_detection("PATIENT_NAME", 1)
                     clean_k = patient_pseudonym if patient_pseudonym else "[PATIENT_NAME]"
                 else:
                     clean_k = self.clean_text_content(str_k, patient_pseudonym)
 
                 sub_cat = classify_column(str_k)
-                cleaned_dict[clean_k] = self.clean_structured_value(
-                    v, sub_cat, patient_pseudonym, date_shift_days
-                )
+                if (
+                    date_shift_days
+                    and isinstance(v, str)
+                    and str_k.lower() in (
+                        "admission_date", "discharge_date", "visit_date",
+                        "timestamp", "date", "start", "end", "effectivedatetime"
+                    )
+                ):
+                    cleaned_dict[clean_k] = (
+                        shift_iso_timestamp(v, date_shift_days)
+                        if "T" in v
+                        else shift_date_by_days(v, date_shift_days)
+                    )
+                else:
+                    cleaned_dict[clean_k] = self.clean_structured_value(
+                        v, sub_cat, patient_pseudonym, date_shift_days
+                    )
             return cleaned_dict
 
         str_val = str(value).strip()
@@ -736,19 +780,15 @@ class DetectionEngine:
             return "[ADDRESS]"
 
         if column_category == "PIN":
-            clean_pin = re.sub(r"\D", "", str_val)
-            if len(clean_pin) == 6:
-                self._record_detection("PIN", 1)
-                return f"{clean_pin[:3]}XXX"
-            return "[PIN]"
+            self._record_detection("PIN", 1)
+            return mask_pin_code(str_val)
 
         if column_category == "AGE":
             try:
                 age_val = int(re.sub(r"\D", "", str_val))
                 band_w = int(self.policy.get("age_band_years", 5))
-                lo = (age_val // band_w) * band_w
                 self._record_detection("AGE", 1)
-                return f"{lo}-{lo + band_w - 1}"
+                return generalize_age(age_val, band_w)
             except Exception:
                 return str_val
 
@@ -756,4 +796,4 @@ class DetectionEngine:
             self._record_detection("DOB", 1)
             return "[DOB]"
 
-        return self.clean_text_content(str_val, patient_pseudonym)
+        return self.clean_text_content(str_val, patient_pseudonym, date_shift_days)

@@ -775,6 +775,14 @@
             </tbody>
           </table>
         </div>
+
+        <div id="inspector-preview-box" class="hidden p-4 bg-navy-950/90 border border-slate-800 rounded-xl space-y-2">
+          <div class="flex items-center justify-between text-xs font-mono">
+            <span id="inspector-preview-title" class="text-cyan-400 font-bold">Sanitized Preview</span>
+            <button onclick="document.getElementById('inspector-preview-box').classList.add('hidden')" class="text-slate-400 hover:text-white">CLOSE</button>
+          </div>
+          <pre id="inspector-preview-content" class="text-[11px] font-mono text-slate-300 max-h-56 overflow-auto whitespace-pre-wrap"></pre>
+        </div>
       </div>
     </div>
 
@@ -819,11 +827,11 @@
         </div>
 
         <div class="border-t border-slate-800 pt-4 flex flex-wrap gap-3 font-mono text-xs">
-          <a href="/my_output/report.json" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+          <a href="/api/export/report.json" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
             <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
             <span>View report.json</span>
           </a>
-          <a href="/my_output/records.jsonl" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
+          <a href="/api/export/records.jsonl" target="_blank" class="px-4 py-2 bg-navy-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 flex items-center space-x-2">
             <i data-lucide="file-text" class="w-4 h-4 text-teal-400"></i>
             <span>View records.jsonl</span>
           </a>
@@ -859,6 +867,7 @@
             <p class="text-[10px] text-slate-500 mt-1">Secret is never displayed or committed to protect release unlinkability.</p>
           </div>
           <button onclick="savePolicySettings()" class="px-4 py-2 bg-gradient-to-r from-cyan-500 to-teal-500 text-navy-950 font-bold rounded-lg cursor-pointer">SAVE POLICY</button>
+          <p id="policy-save-status" class="text-xs font-mono text-slate-400"></p>
         </div>
       </div>
     </div>
@@ -990,7 +999,7 @@
       // Entity Doughnut Chart
       const ctxDoughnut = document.getElementById('entityDoughnutChart');
       if (ctxDoughnut) {
-        new Chart(ctxDoughnut, {
+        entityChartInstance = new Chart(ctxDoughnut, {
           type: 'doughnut',
           data: {
             labels: ['Patient Names', 'Hospital MRN', 'Phones', 'Relatives', 'PIN Codes', 'Aadhaar / ABHA', 'Other'],
@@ -1047,15 +1056,28 @@
       }
     }
 
+    let entityChartInstance = null;
+    let cachedFiles = [];
+
     // 4. API Interactions
     async function fetchStatus() {
       try {
         const res = await fetch('/api/metrics');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.files_total) document.getElementById('kpi-files-total').innerText = data.files_total;
-          if (data.files_sanitized) document.getElementById('kpi-files-sanitized').innerText = `${data.files_sanitized} Sanitized • ${data.files_quarantined || 0} Quarantined`;
-          if (data.identifiers_detected) document.getElementById('kpi-identifiers-total').innerText = data.identifiers_detected.toLocaleString();
+        if (!res.ok) return;
+        const data = await res.json();
+        const elTotal = document.getElementById('kpi-files-total');
+        const elSan = document.getElementById('kpi-files-sanitized');
+        const elIdent = document.getElementById('kpi-identifiers-total');
+        if (elTotal) elTotal.innerText = data.files_total ?? 0;
+        if (elSan) elSan.innerText = `${data.files_sanitized ?? 0} Sanitized • ${data.files_quarantined ?? 0} Quarantined`;
+        if (elIdent) elIdent.innerText = (data.identifiers_detected ?? 0).toLocaleString();
+
+        // Dynamically update Entity Doughnut Chart from real backend counts
+        if (entityChartInstance && data.entities && Object.keys(data.entities).length > 0) {
+          const entries = Object.entries(data.entities).sort((a, b) => b[1] - a[1]);
+          entityChartInstance.data.labels = entries.map(e => e[0]);
+          entityChartInstance.data.datasets[0].data = entries.map(e => e[1]);
+          entityChartInstance.update();
         }
       } catch (e) {
         console.log('Metrics poll fallback: running in standalone mode');
@@ -1071,19 +1093,55 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({})
         });
-        setTimeout(async () => {
-          btn.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i><span>COMPLETE</span>`;
-          lucide.createIcons();
-          await fetchStatus();
-          await loadFileList();
-          setTimeout(() => {
-            btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>EXECUTE PIPELINE</span>`;
-            lucide.createIcons();
-          }, 2000);
-        }, 1500);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          btn.innerHTML = `<span>${err.error || 'ERROR'}</span>`;
+          return;
+        }
+        // Poll /api/status until job finishes
+        const poll = setInterval(async () => {
+          try {
+            const st = await fetch('/api/status').then(r => r.json());
+            const job = st.current_job;
+            if (!job || job.status !== 'running') {
+              clearInterval(poll);
+              btn.innerHTML = job && job.status === 'failed'
+                ? `<span>FAILED (${job.error || 'ERR'})</span>`
+                : `<i data-lucide="check" class="w-3.5 h-3.5"></i><span>COMPLETE</span>`;
+              lucide.createIcons();
+              await fetchStatus();
+              await loadFileList();
+              setTimeout(() => {
+                btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>EXECUTE PIPELINE</span>`;
+                lucide.createIcons();
+              }, 2500);
+            }
+          } catch (_) {
+            clearInterval(poll);
+          }
+        }, 500);
       } catch (err) {
-        btn.innerHTML = `<span>FAILED</span>`;
+        btn.innerHTML = `<span>OFFLINE MODE</span>`;
       }
+    }
+
+    function renderFileTable(files) {
+      const table = document.getElementById('inspector-file-table');
+      if (!table) return;
+      table.innerHTML = '';
+      files.slice(0, 50).forEach(f => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-navy-800/50';
+        const outCol = f.output
+          ? `<button onclick="previewSanitizedFile('${f.output}')" class="text-left text-cyan-300 hover:underline cursor-pointer">${f.output}</button>`
+          : `<span class="text-amber-400">Quarantined (${f.reason || 'unsafe'})</span>`;
+        tr.innerHTML = `
+          <td class="py-2 px-3 text-cyan-400">${(f.input_sha256 || '').slice(0, 16)}...</td>
+          <td class="py-2 px-3">${outCol}</td>
+          <td class="py-2 px-3 font-bold ${f.status === 'sanitized' ? 'text-emerald-400' : 'text-amber-400'}">${(f.status || '').toUpperCase()}</td>
+        `;
+        table.appendChild(tr);
+      });
     }
 
     async function loadFileList() {
@@ -1091,35 +1149,94 @@
         const res = await fetch('/api/files');
         if (res.ok) {
           const data = await res.json();
-          const table = document.getElementById('inspector-file-table');
-          if (!table) return;
-          table.innerHTML = '';
-          (data.files || []).slice(0, 30).forEach(f => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-              <td class="py-2 px-3 text-cyan-400">${(f.input_sha256 || '').slice(0, 16)}...</td>
-              <td class="py-2 px-3">${f.output || '<span class="text-amber-400">Quarantined (' + (f.reason || '') + ')</span>'}</td>
-              <td class="py-2 px-3 font-bold ${f.status === 'sanitized' ? 'text-emerald-400' : 'text-amber-400'}">${f.status.toUpperCase()}</td>
-            `;
-            table.appendChild(tr);
-          });
+          cachedFiles = data.files || [];
+          renderFileTable(cachedFiles);
         }
       } catch (e) {}
     }
 
-    function testLiveDetection() {
+    function filterFileList() {
+      const q = (document.getElementById('inspector-search')?.value || '').trim().toLowerCase();
+      if (!q) {
+        renderFileTable(cachedFiles);
+        return;
+      }
+      const filtered = cachedFiles.filter(f =>
+        (f.output || '').toLowerCase().includes(q) ||
+        (f.status || '').toLowerCase().includes(q) ||
+        (f.reason || '').toLowerCase().includes(q) ||
+        (f.input_sha256 || '').toLowerCase().includes(q)
+      );
+      renderFileTable(filtered);
+    }
+
+    async function previewSanitizedFile(relPath) {
+      const box = document.getElementById('inspector-preview-box');
+      const title = document.getElementById('inspector-preview-title');
+      const content = document.getElementById('inspector-preview-content');
+      if (!box || !content) return;
+      title.innerText = `Sanitized Preview: ${relPath}`;
+      content.innerText = 'Loading...';
+      box.classList.remove('hidden');
+      try {
+        const res = await fetch(`/api/file-preview?file=${encodeURIComponent(relPath)}`);
+        const data = await res.json();
+        content.innerText = data.sanitized_preview || data.error || 'Unavailable';
+      } catch (e) {
+        content.innerText = 'Backend unavailable in standalone mode.';
+      }
+    }
+
+    async function testLiveDetection() {
       const val = document.getElementById('live-detection-input').value;
-      let out = val
-        .replace(/Shahid/g, '[PATIENT_NAME]')
-        .replace(/Zubair/g, '[RELATIVE_NAME]')
-        .replace(/\b[6-9]\d{9}\b/g, '[PHONE]');
-      document.getElementById('live-detection-output').innerText = out;
+      const outEl = document.getElementById('live-detection-output');
+      outEl.innerText = 'Running RAKSHA DetectionEngine...';
+      try {
+        const res = await fetch('/api/detect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: val })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const summary = Object.entries(data.detections || {}).map(([k, v]) => `${k}:${v}`).join(' ');
+          outEl.innerText = `${data.sanitized}\n\n[Detections: ${summary || 'none'}]`;
+          return;
+        }
+      } catch (e) {}
+      outEl.innerText = 'Live detection requires the local Python backend (python backend/server.py --port 8080).';
+    }
+
+    async function loadPolicySettings() {
+      try {
+        const res = await fetch('/api/policy');
+        if (res.ok) {
+          const p = await res.json();
+          if (p.age_band_years) document.getElementById('setting-age-band').value = p.age_band_years;
+          if (p.date_shift_max_days) document.getElementById('setting-date-shift').value = p.date_shift_max_days;
+        }
+      } catch (e) {}
     }
 
     async function savePolicySettings() {
-      const ageBand = document.getElementById('setting-age-band').value;
-      const dateShift = document.getElementById('setting-date-shift').value;
-      alert(`Policy updated: Age Band = ${ageBand} years, Date Shift = ${dateShift} days.`);
+      const ageBand = parseInt(document.getElementById('setting-age-band').value, 10);
+      const dateShift = parseInt(document.getElementById('setting-date-shift').value, 10);
+      const statusEl = document.getElementById('policy-save-status');
+      try {
+        const res = await fetch('/api/policy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ age_band_years: ageBand, date_shift_max_days: dateShift })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (statusEl) statusEl.innerText = `Saved to config/policy.yaml: Age Band=${data.policy.age_band_years}, Max Date Shift=${data.policy.date_shift_max_days}`;
+        } else {
+          if (statusEl) statusEl.innerText = `Error: ${data.error || 'Failed to save policy'}`;
+        }
+      } catch (e) {
+        if (statusEl) statusEl.innerText = 'Backend unavailable in standalone mode.';
+      }
     }
 
     // On Load
@@ -1129,6 +1246,7 @@
       initCharts();
       fetchStatus();
       loadFileList();
+      loadPolicySettings();
     });
   </script>
 </body>
