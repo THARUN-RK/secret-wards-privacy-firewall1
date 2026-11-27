@@ -727,16 +727,80 @@
     <!-- ================================================================= -->
     <div id="view-attacks" class="view-panel hidden space-y-6">
       <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
-        <div>
-          <h2 class="text-xl font-bold text-white flex items-center space-x-2">
-            <i data-lucide="shield-alert" class="w-5 h-5 text-amber-400"></i>
-            <span>Attack Resilience & Re-Identification Risk</span>
-          </h2>
-          <p class="text-sm text-slate-400">Simulating linkage attacks against electoral rolls (registry.csv) and known visit facts.</p>
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-white flex items-center space-x-2">
+              <i data-lucide="shield-alert" class="w-5 h-5 text-amber-400"></i>
+              <span>Attack Resilience &amp; Re-Identification Risk</span>
+            </h2>
+            <p class="text-sm text-slate-400">Measures linkage risk against synthetic electoral rolls (<code>registry.csv</code>) and auxiliary hospital visit facts.</p>
+          </div>
+          <div class="flex items-center gap-3 font-mono text-xs">
+            <span id="attack-risk-badge" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-bold">RISK: NOT RUN</span>
+            <button id="run-attacks-btn" onclick="runAttackSimulation()" class="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-navy-950 font-bold rounded-lg transition-all shadow-md flex items-center space-x-1.5 cursor-pointer">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+              <span>RUN ATTACK SIMULATION</span>
+            </button>
+          </div>
         </div>
 
         <div class="p-4 bg-amber-950/30 border border-amber-800/40 rounded-xl text-xs font-mono text-amber-200">
-          <strong>Notice:</strong> Estimated privacy risk — not a guarantee of anonymity. Differential privacy metrics are assessed on synthetic practice data.
+          <strong>Notice:</strong> <span id="attack-disclaimer-text">Estimated re-identification risk measured on synthetic practice data only — not a formal or mathematical guarantee of anonymity.</span>
+        </div>
+
+        <!-- Attack Metric Cards (Combined / Active Evaluation) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+          <div class="glass-card p-4 rounded-xl border border-slate-800">
+            <span class="text-[11px] text-slate-400 uppercase block">Total Attempts</span>
+            <span id="atk-total-attempts" class="text-2xl font-extrabold text-white">0</span>
+            <span id="atk-registry-size" class="text-[11px] text-slate-500 block mt-1">Registry: —</span>
+          </div>
+          <div class="glass-card p-4 rounded-xl border border-slate-800">
+            <span class="text-[11px] text-slate-400 uppercase block">Re-Identified / Rate</span>
+            <span id="atk-success-count" class="text-2xl font-extrabold text-amber-300">0</span>
+            <span id="atk-success-rate" class="text-[11px] text-slate-400 block mt-1">Success Rate: 0.0%</span>
+          </div>
+          <div class="glass-card p-4 rounded-xl border border-slate-800">
+            <span class="text-[11px] text-slate-400 uppercase block">Patients Exposed</span>
+            <span id="atk-patients-exposed" class="text-2xl font-extrabold text-rose-400">0</span>
+            <span id="atk-false-matches" class="text-[11px] text-slate-400 block mt-1">False Matches: 0</span>
+          </div>
+          <div class="glass-card p-4 rounded-xl border border-slate-800">
+            <span class="text-[11px] text-slate-400 uppercase block">Ambiguous / Unmatched</span>
+            <span id="atk-ambiguous" class="text-2xl font-extrabold text-emerald-400">0</span>
+            <span id="atk-unmatched" class="text-[11px] text-slate-400 block mt-1">Unmatched: 0</span>
+          </div>
+        </div>
+
+        <!-- Scenario Comparison Chart -->
+        <div class="bg-navy-950/70 p-4 rounded-xl border border-slate-800 space-y-3">
+          <h3 class="text-xs font-mono font-bold text-slate-300 uppercase">Attack Scenario Comparison</h3>
+          <div class="h-56 relative">
+            <canvas id="attackScenarioChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Scenario Breakdown Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs font-mono text-slate-300">
+            <thead class="bg-navy-800/80 border-b border-slate-800 text-slate-400">
+              <tr>
+                <th class="py-2 px-3">Scenario</th>
+                <th class="py-2 px-3">Attempts</th>
+                <th class="py-2 px-3">True Matches</th>
+                <th class="py-2 px-3">False</th>
+                <th class="py-2 px-3">Ambiguous</th>
+                <th class="py-2 px-3">Unmatched</th>
+                <th class="py-2 px-3">Success Rate</th>
+                <th class="py-2 px-3">Risk</th>
+              </tr>
+            </thead>
+            <tbody id="attack-scenarios-tbody" class="divide-y divide-slate-800/60">
+              <tr>
+                <td colspan="8" class="py-4 px-3 text-center text-slate-500">Click RUN ATTACK SIMULATION to evaluate Electoral Registry, Known Visit Facts, and Combined Linkage attacks.</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1098,6 +1162,7 @@
 
     let entityChartInstance = null;
     let executionChartInstance = null;
+    let attackChartInstance = null;
     let cachedFiles = [];
 
     let backendOnline = false;
@@ -1844,6 +1909,107 @@
           qEl.innerText = qr || 'None';
         }
       } catch (_) {}
+    }
+
+    async function runAttackSimulation() {
+      const btn = document.getElementById('run-attacks-btn');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) btn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> SIMULATING...`;
+
+      try {
+        const res = await fetch(withSessionQuery('/api/attacks/run'), { method: 'POST' });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || err.error || 'Attack simulation requires the FastAPI backend.');
+          return;
+        }
+        const data = await res.json();
+        const combined = data.scenarios?.combined_linkage || {};
+        const elTot = document.getElementById('atk-total-attempts');
+        const elReg = document.getElementById('atk-registry-size');
+        const elSuc = document.getElementById('atk-success-count');
+        const elRate = document.getElementById('atk-success-rate');
+        const elExp = document.getElementById('atk-patients-exposed');
+        const elFalse = document.getElementById('atk-false-matches');
+        const elAmb = document.getElementById('atk-ambiguous');
+        const elUnm = document.getElementById('atk-unmatched');
+        const elRisk = document.getElementById('attack-risk-badge');
+        const elDisc = document.getElementById('attack-disclaimer-text');
+
+        if (elTot) elTot.innerText = combined.total_attempts ?? 0;
+        if (elReg) elReg.innerText = `Registry: ${(data.registry_size ?? 0).toLocaleString()} rows`;
+        if (elSuc) elSuc.innerText = combined.successful_reidentifications ?? 0;
+        if (elRate) elRate.innerText = `Success Rate: ${combined.attack_success_pct ?? 0}%`;
+        if (elExp) elExp.innerText = combined.unique_patients_exposed ?? 0;
+        if (elFalse) elFalse.innerText = `False Matches: ${combined.false_matches ?? 0}`;
+        if (elAmb) elAmb.innerText = combined.ambiguous_matches ?? 0;
+        if (elUnm) elUnm.innerText = `Unmatched: ${combined.unmatched_records ?? 0}`;
+        if (elDisc && data.disclaimer) elDisc.innerText = data.disclaimer;
+
+        if (elRisk) {
+          const rc = data.overall_risk_classification || 'LOW';
+          elRisk.innerText = `RISK: ${rc}`;
+          elRisk.className = rc === 'LOW'
+            ? 'px-3 py-1.5 rounded-lg bg-emerald-950 border border-emerald-700 text-emerald-300 font-bold'
+            : rc === 'MODERATE'
+              ? 'px-3 py-1.5 rounded-lg bg-amber-950 border border-amber-700 text-amber-300 font-bold'
+              : 'px-3 py-1.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold';
+        }
+
+        const tbody = document.getElementById('attack-scenarios-tbody');
+        const scList = Object.values(data.scenarios || {});
+        if (tbody && scList.length) {
+          tbody.innerHTML = scList.map(sc => `
+            <tr class="hover:bg-navy-800/40">
+              <td class="py-2.5 px-3">
+                <div class="font-bold text-slate-200">${escapeHtml(sc.label)}</div>
+                <div class="text-[10px] text-slate-500">${escapeHtml(sc.methodology || '')}</div>
+              </td>
+              <td class="py-2.5 px-3">${sc.total_attempts}</td>
+              <td class="py-2.5 px-3 text-amber-300 font-bold">${sc.successful_reidentifications}</td>
+              <td class="py-2.5 px-3">${sc.false_matches}</td>
+              <td class="py-2.5 px-3 text-emerald-400">${sc.ambiguous_matches}</td>
+              <td class="py-2.5 px-3 text-slate-400">${sc.unmatched_records}</td>
+              <td class="py-2.5 px-3 font-bold">${sc.attack_success_pct}%</td>
+              <td class="py-2.5 px-3 font-bold text-cyan-300">${escapeHtml(sc.risk_classification)}</td>
+            </tr>
+          `).join('');
+        }
+
+        const ctxAtk = document.getElementById('attackScenarioChart');
+        if (ctxAtk && scList.length) {
+          const labels = scList.map(s => s.label);
+          const succ = scList.map(s => s.successful_reidentifications);
+          const amb = scList.map(s => s.ambiguous_matches);
+          const unm = scList.map(s => s.unmatched_records);
+          if (attackChartInstance) attackChartInstance.destroy();
+          attackChartInstance = new Chart(ctxAtk, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                { label: 'True Re-IDs', data: succ, backgroundColor: '#f59e0b' },
+                { label: 'Ambiguous (k>1)', data: amb, backgroundColor: '#14b8a6' },
+                { label: 'Unmatched', data: unm, backgroundColor: '#64748b' },
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: { ticks: { color: '#94a3b8', font: { family: 'monospace', size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                y: { beginAtZero: true, ticks: { color: '#94a3b8', font: { family: 'monospace', size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } }
+              },
+              plugins: { legend: { labels: { color: '#94a3b8', font: { family: 'monospace', size: 10 } } } }
+            }
+          });
+        }
+      } catch (_) {
+        alert('Attack simulation requires a connected FastAPI backend.');
+      } finally {
+        if (btn) btn.innerHTML = origHtml;
+        lucide.createIcons();
+      }
     }
 
     async function loadFileList() {

@@ -32,6 +32,7 @@ if str(HERE) not in sys.path:
 
 from backend.core.pipeline import RakshaPipeline
 from backend.detection.multilingual import DetectionEngine
+from backend.privacy.attacks import run_attack_simulation
 
 ACTIVE_POLICY_PATH = HERE / "config" / "policy.yaml"
 SESSION_ROOT = Path(tempfile.gettempdir()) / "raksha_sessions"
@@ -662,6 +663,18 @@ async def live_detect(request: Request):
             for d in eng.last_detections
         ],
     }
+
+
+@app.get("/api/attacks")
+@app.post("/api/attacks/run")
+def api_run_attacks(session_id: str | None = Query(default=None)):
+    """Execute offline synthetic re-identification attack simulations and return measured metrics."""
+    out_dir: Path | None = None
+    if session_id and SESSION_ID_RE.fullmatch(session_id):
+        cand = _session_dir(session_id) / "output"
+        if cand.is_dir():
+            out_dir = cand
+    return run_attack_simulation(output_dir=out_dir, policy=load_policy_dict())
 
 
 @app.get("/api/policy")
